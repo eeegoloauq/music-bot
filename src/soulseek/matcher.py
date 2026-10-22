@@ -296,6 +296,7 @@ async def find_track(
     accept_lossy: bool = False,
     preseed: list[SearchResult] | None = None,
     allow_search: bool = True,
+    exclude: set[tuple[str, str]] | None = None,
     on_event=None,
     diag: dict | None = None,
 ) -> tuple[ScoredTrack | None, list[ScoredTrack]]:
@@ -316,6 +317,10 @@ async def find_track(
     ``allow_search=False`` matches against ``preseed`` only — used once
     searching has proven throttled/broken, so remaining tracks can still be
     filled from the pool without touching the network.
+
+    ``exclude``: ``(username, filename)`` pairs that already failed a transfer.
+    They are dropped before scoring, so a pool hit on a peer that just
+    rejected us can't count as a confident pick and skip the fresh search.
 
     ``diag`` (optional caller-owned dict) collects what the searches actually
     surfaced — ``files_seen`` / ``usable_seen`` / ``lossy_dropped`` /
@@ -364,6 +369,8 @@ async def find_track(
             if not usable:
                 if not r.is_lossless:
                     _note_dropped_lossy(r)
+                continue
+            if exclude and (r.username, r.filename) in exclude:
                 continue
             key = (r.username, r.filename.lower())
             if key in seen_files:

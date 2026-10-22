@@ -805,6 +805,7 @@ async def download_album(
                 # still downloads fine without touching the network.
                 auto, alts = await find_track(
                     track, album_artist=album["artist"], preseed=album_pool,
+                    exclude=failed_candidate_keys,
                     allow_search=search_dead is None,
                     on_event=_track_search_event, diag=diag,
                 )
@@ -821,6 +822,7 @@ async def download_album(
                 diag = {}
                 auto, alts = await find_track(
                     track, album_artist=album["artist"], preseed=album_pool,
+                    exclude=failed_candidate_keys,
                     allow_search=False, diag=diag,
                 )
             # Measured-slow peers go to the back — still eligible (better a

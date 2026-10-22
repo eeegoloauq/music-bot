@@ -7,7 +7,7 @@ from soulseek import client as sc
 from soulseek import matcher
 from soulseek.client import SearchThrottledError
 
-from conftest import install_fake_client, make_result
+from conftest import PEER_RESPONSE, install_fake_client, make_result
 
 TRACK = {"artist": "Artist", "title": "Song", "duration": 200}
 
@@ -28,6 +28,21 @@ async def test_preseed_auto_pick_makes_zero_searches(monkeypatch):
 
     assert auto is not None
     assert auto.result.username == "gooduser"
+
+
+async def test_failed_pool_hit_does_not_skip_fresh_search(monkeypatch, virtual_clock):
+    # The pool's only confident hit already rejected us this album; it must
+    # not stand in for a match, or the per-track phase never searches again.
+    rejected = make_result("badpeer", "Music\\Artist - Album\\01 - Song.flac")
+    calls = install_fake_client(monkeypatch, lambda i: PEER_RESPONSE)
+
+    auto, alts = await matcher.find_track(
+        TRACK, album_artist="Artist", preseed=[rejected],
+        exclude={(rejected.username, rejected.filename)})
+
+    assert calls["n"] >= 1
+    assert auto is not None and auto.result.username == "gooduser"
+    assert all(a.result.username != "badpeer" for a in alts)
 
 
 async def test_find_album_stops_ladder_on_complete_folder(monkeypatch, virtual_clock):
