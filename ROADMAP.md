@@ -16,3 +16,7 @@ Larger work that shouldn't be done in passing. Remove an item when it ships.
   audio is in the library so failed or cancelled downloads and imports leave no cover-only
   folders. Add a cleanup preview for existing folders and require confirmation before deleting
   them. Refresh the library and shares after cleanup.
+- **Soulseek messages in Telegram.** Notify authorised users of new slskd private messages
+  in their private bot chat. Show the sender and message, and let the user reply to the
+  matching Soulseek conversation with a Telegram reply. Keep forwarding opt-in and deduplicate
+  notifications across restarts. Confirm delivery or report a failed send.
