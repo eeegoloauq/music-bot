@@ -10,3 +10,9 @@ Larger work that shouldn't be done in passing. Remove an item when it ships.
   after the user chooses to share an entry.
 - **Scan completion feedback.** Track Navidrome scan status after requesting a scan, report
   completion or failure, and distinguish a scan request from a release appearing in the catalogue.
+- **Release folders without audio.** Remove the whole release folder when its last audio
+  file is deleted and only artwork, lyrics or other known sidecar files remain. Cover tracks
+  in disc subfolders and preserve releases that still contain audio. Save artwork only after
+  audio is in the library so failed or cancelled downloads and imports leave no cover-only
+  folders. Add a cleanup preview for existing folders and require confirmation before deleting
+  them. Refresh the library and shares after cleanup.
