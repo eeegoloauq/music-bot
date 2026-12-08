@@ -81,7 +81,9 @@ def test_shared_writes_never_chmod(tmp_path, shared_umask, monkeypatch):
         return _Session()
 
     monkeypatch.setattr(importing, "_get_session", _session)
-    assert asyncio.run(importing._download_cover("https://example.invalid/c", str(album))) == b"cover"
+    cover = asyncio.run(importing._download_cover("https://example.invalid/c", str(album)))
+    assert cover == b"cover"
+    assert importing.save_cover(str(album), cover) is True
     assert stat.S_IMODE((album / "cover.jpg").stat().st_mode) == 0o664
 
     monkeypatch.setattr(journal, "JOURNAL_PATH", str(tmp_path / "state" / "pending.json"))
@@ -182,7 +184,9 @@ class Session:
     def get(self, *args, **kwargs): return Response()
 async def session(): return Session()
 importing._get_session = session
-assert asyncio.run(importing._download_cover("https://example.invalid/cover", str(album))) == b"cover"
+cover = asyncio.run(importing._download_cover("https://example.invalid/cover", str(album)))
+assert cover == b"cover"
+assert importing.save_cover(str(album), cover) is True
 assert stat.S_IMODE((album / "cover.jpg").stat().st_mode) == 0o664
 uploads = root / "data" / "uploads"
 uploads.mkdir()
