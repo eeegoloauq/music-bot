@@ -20,7 +20,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.0.1
       - name: Run tests
         run: |
-          uv sync --frozen
+          uv sync --frozen --extra soulseek
           uv run --no-sync pytest -q
 
   image:
