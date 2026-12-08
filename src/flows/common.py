@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+from datetime import timedelta
 import functools
 import logging
 import os
@@ -175,7 +176,10 @@ async def _tg_call(coro_fn, what: str, final: bool = False):
             if honored_flood or delay is None:
                 break
             honored_flood = True
-            await asyncio.sleep(e.retry_after)
+            retry_after = e.retry_after
+            if isinstance(retry_after, timedelta):
+                retry_after = retry_after.total_seconds()
+            await asyncio.sleep(retry_after)
         except BadRequest as e:
             # Subclasses NetworkError but isn't transient — retrying won't
             # change the answer.

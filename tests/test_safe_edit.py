@@ -53,14 +53,26 @@ async def test_final_retries_harder():
     assert msg.calls == 6  # initial + 5 backoff retries
 
 
-async def test_flood_wait_honored_once_then_dropped():
-    msg = FlakyMessage(failures=1, exc=RetryAfter(0))
+@pytest.mark.parametrize("use_timedelta", ["false", "true"])
+async def test_flood_wait_honored_once_then_dropped(monkeypatch, use_timedelta):
+    monkeypatch.setenv("PTB_TIMEDELTA", use_timedelta)
+    waits = []
+
+    async def record_wait(seconds):
+        assert isinstance(seconds, (int, float))
+        waits.append(seconds)
+
+    monkeypatch.setattr(common.asyncio, "sleep", record_wait)
+    msg = FlakyMessage(failures=1, exc=RetryAfter(3))
     assert await common.safe_edit(msg, "hi") is True
     assert msg.calls == 2
 
-    msg = FlakyMessage(failures=99, exc=RetryAfter(0))
+    assert waits == [3]
+
+    msg = FlakyMessage(failures=99, exc=RetryAfter(3))
     assert await common.safe_edit(msg, "hi") is False
     assert msg.calls == 2  # second flood answer is not argued with
+    assert waits == [3, 3]
 
 
 async def test_non_transient_error_not_retried():
