@@ -96,19 +96,24 @@ def _chat_shortcuts(update: Update) -> InlineKeyboardMarkup:
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bot_me = await context.bot.get_me()
     await update.message.reply_text(
-        "<b>Links</b> — paste any music URL (add <code>re</code> to force)\n\n"
+        "<b>Links</b>\n"
+        "Paste any music URL (add <code>re</code> to force).\n\n"
         f"<b>Inline</b> (<code>@{bot_me.username} …</code>)\n"
-        "<code>query</code> · search Deezer\n"
-        "<code>lib …</code> · library · <code>audio …</code> · send file · <code>del …</code> · delete\n"
-        "<code>np</code> · playing · <code>l</code> · lyrics · <code>s</code> · share\n\n"
+        "<code>query</code> — search Deezer\n"
+        "<code>lib …</code> — library\n"
+        "<code>audio …</code> — send library audio\n"
+        "<code>del …</code> — delete track or album\n"
+        "<code>np</code> — now playing\n"
+        "<code>l</code> — lyrics\n"
+        "<code>s</code> — share link\n\n"
         "<b>Commands</b>\n"
-        "/status — active downloads &amp; services\n"
+        "/status — downloads &amp; services\n"
         "/scan — rescan Navidrome\n"
         "/stats — library size\n"
         "/library — browse &amp; edit albums\n"
-        "/cleanup — remove audio-less folders\n"
-        "/chat — Soulseek PM notifications\n"
-        "/upload — upload link &amp; pending imports\n"
+        "/cleanup — remove empty folders\n"
+        "/chat — Soulseek PMs\n"
+        "/upload — upload &amp; pending imports\n"
         "/retag — refresh all tags",
         parse_mode="HTML",
     )
