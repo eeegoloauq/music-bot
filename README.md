@@ -3,26 +3,19 @@
 A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music library.
 
 [![Release](https://img.shields.io/github/v/release/eeegoloauq/music-bot?label=release)](https://github.com/eeegoloauq/music-bot/releases/latest)
-[![Tests](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml)
+[![Tests](https://img.shields.io/github/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- Send the track you're playing as an audio file to any Telegram chat.
-- Share Navidrome links to tracks and albums, or send the lyrics of the playing track.
-- Import ZIP archives and audio files through the [upload page](docs/setup.md#local-imports)
-  or a server folder. Keep originals or identify and tag a release.
-- Download albums and tracks through optional [providers](docs/providers).
-- Delete albums or individual tracks remotely.
-- Preview album or library tag updates from [Deezer](https://www.deezer.com/) and add genres from
-  [Last.fm](https://www.last.fm/api) with your API key.
-- Fill missing artwork from Deezer and synced lyrics from [LRCLIB](https://lrclib.net/),
-  with optional replacement.
+- **Inline sharing & playback** — send the playing track as audio, its lyrics, or an on-demand Navidrome share link to any chat.
+- **Local imports** — drop album ZIPs or audio files via the [upload page](docs/setup.md#local-imports) or watched folder; keep originals or identify & tag from [Deezer](https://www.deezer.com/).
+- **Tag & media maintenance** — preview album or library tag refreshes (Deezer + [Last.fm](https://www.last.fm/api) genres), fill or replace artwork and synced lyrics ([LRCLIB](https://lrclib.net/)).
+- **Library cleanup & control** — remote track/album delete with confirmation, audio-less release folder cleanup (`/cleanup`), tracked Navidrome rescans (`/scan`), and live service status (`/status`).
+- **Optional downloads** — paste a music link to download through a configured [provider](docs/providers) (Soulseek via `slskd`, including opt-in PM forwarding via `/chat`).
 
 ## Setup
 
-1. Save [compose.yaml](compose.yaml) and [.env.example](.env.example) in one directory. Rename
-   `.env.example` to `.env`.
-2. Follow the [setup guide](docs/setup.md) to fill in credentials, connect your library and prepare
-   writable directories.
+1. Save [compose.yaml](compose.yaml) and [.env.example](.env.example) in one directory and rename `.env.example` to `.env`.
+2. Follow the [setup guide](docs/setup.md) to configure credentials, library mounts, and permissions.
 3. Run `docker compose up -d`, then send `/start` to your bot.
 
 ## Usage
@@ -31,31 +24,27 @@ Enable inline mode in [BotFather](https://t.me/BotFather), then type `@yourbot` 
 
 | Query | Action |
 |---|---|
-| `np` | Send the playing track as an audio file |
+| `np` | Send the playing track as audio |
 | `s` | Share a Navidrome link to the playing track |
-| `l` | Send the lyrics of the playing track |
-| `lib name` | Find a track or album in your library to share a link |
-| `del name` | Delete a track or album, with confirmation |
+| `l` | Send lyrics for the playing track |
+| `lib name` | Search library (read-only; tap **Share link** to create a public share) |
+| `audio name` | Pick a library track and send it as audio |
+| `del name` | Delete a track or album (with confirmation) |
 
-Use `/maintain` to choose fields to update, `/retag` to refresh library tags, `/scan` to rescan
-Navidrome, and `/stats` for library counts and size. `/retag` lists the changes first;
-`/retag confirm` applies them.
-Local imports and library management work without a download provider.
+**Commands:** `/status` (downloads & services), `/scan` (rescan Navidrome with completion feedback), `/stats` (library size), `/library` (browse & edit an album), `/maintain` (update selected fields), `/retag` (preview & apply full tag refresh), `/cleanup` (preview & remove audio-less folders), `/upload` (upload link & pending imports), `/chat` (opt-in Soulseek PMs).
 
-Use `/upload` or **Upload page** in `/start` to add an album ZIP or audio file through the
-configured [upload page](docs/setup.md#local-imports). You can also copy files into
-`bot-data/uploads/` on the server. Choose how to import them in Telegram.
-
-Music links identify a release and check your library. If tracks are missing, import your files
-or configure an [optional download provider](docs/providers).
-Use `/provider` to check its status.
-
-[Importing music and other actions](docs/usage.md) · [Configuration](.env.example) · [Roadmap](ROADMAP.md)
+[Full usage guide](docs/usage.md) · [Providers](docs/providers) · [Configuration](.env.example) · [Roadmap](ROADMAP.md)
 
 ## Development
 
-Python 3.12+, [uv](https://docs.astral.sh/uv/), `uv sync --frozen --extra soulseek`, then `uv run --no-sync pytest`.
-Tests use stubbed services and run offline. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Python 3.12+, [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv sync --frozen --extra soulseek
+uv run --no-sync pytest
+```
+
+Tests run offline against stubbed services. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

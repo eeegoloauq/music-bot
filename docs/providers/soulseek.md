@@ -17,7 +17,8 @@ Local imports and library management work without it.
    docker compose -f compose.yaml -f compose.soulseek.yaml up -d
    ```
 
-Send `/provider` to check the connection, then send a music link.
+Send `/status` or `/provider` to check the connection, then send a music link.
+Use `/chat` in your private bot chat to opt in to Soulseek PM forwarding (reply to a forwarded message to respond).
 Library sharing is configured separately in slskd; the example does not share your library.
 
 ## Existing slskd instance

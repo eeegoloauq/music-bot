@@ -1,136 +1,75 @@
 # Usage
 
-Manage the library from your private Telegram bot. Only users listed in `ALLOWED_USERS` can use it.
+Only users listed in `ALLOWED_USERS` can use the bot. Local imports and library management work without a download provider.
 
-## Share music
+## Inline mode
 
-Enable inline mode in [BotFather](https://t.me/BotFather), then type `@yourbot` in any Telegram chat:
+Enable inline mode in [BotFather](https://t.me/BotFather), then type `@yourbot` in any chat:
 
 | Query | Action |
 |---|---|
-| `audio name` | Find a library track, select it, then send its audio |
-| `np` | Send the playing track as an audio file |
+| `np` | Send the playing track as audio |
 | `s` | Share a Navidrome link to the playing track |
-| `l` | Send the lyrics of the playing track |
-| `lib name` | Find a library track or album and share a link |
-| `del name` | Delete an album or track, with confirmation |
-| `song name` | Find a release on Deezer and check the local library |
+| `l` | Send lyrics for the playing track |
+| `lib name` | Search library (read-only; tap **Share link** to create a public share) |
+| `audio name` | Pick a library track, then tap **Send audio here** to upload & send it |
+| `del name` | Delete an album or single track (with confirmation) |
+| `song name` | Search Deezer and check the local library |
 
-The bot sends existing MP3/M4A files when available; other formats are requested as MP3 from
-Navidrome. For a chosen track, type `audio name` in the destination chat, select a result,
-tap **Send audio here**, then select the audio result. Only the chosen track is uploaded; this
-action does not create a share link or send lyrics. Start the bot privately once so it can cache
-audio through your private chat. Configure [Navidrome sharing](setup.md#inline-mode-and-share-links) for public links.
+Start the bot privately once so it can cache audio uploads. Configure [Navidrome sharing](setup.md#inline-mode-and-share-links) for public share links.
 
 ## Commands
 
 | Command | Action |
 |---|---|
-| `/start` | Show shortcut buttons |
-| `/help` | Show available commands and inline modes |
-| `/scan` | Request a Navidrome library rescan |
-| `/stats` | Show artist, album and track counts, and library size |
-| `/library name` | Browse local albums and open an album to preview its tag changes |
-| `/upload` | Open the configured upload page or view import instructions |
-| `/import ID release` | Import a staged upload using an album link or Deezer album ID |
-| `/retag` | Preview library-wide tag changes from Deezer and Last.fm |
-| `/maintain` | Choose titles, genres, synced lyrics and artwork to update library-wide |
-| `/retag confirm` | Apply the pending preview |
-| `/retag stop` | Discard the pending preview |
-| `/provider` | Check optional download provider status and open setup |
-| `/sharescan` | Rescan Soulseek shares when explicitly enabled |
+| `/start` | Pin compact inline shortcut buttons |
+| `/help` | Quick command & inline reference |
+| `/status` | Active downloads, Soulseek state / search cooldown, and Navidrome status |
+| `/scan` | Request a Navidrome rescan and report when it finishes |
+| `/stats` | Artist, album, track counts and total size |
+| `/library [name]` | Browse albums, preview tags, or edit selected fields |
+| `/maintain` | Update selected fields (titles, genres, lyrics, artwork) across the library |
+| `/retag` | Preview library-wide tag refresh from Deezer + Last.fm (`/retag confirm` / `/retag stop`) |
+| `/cleanup` | Preview and remove release folders with no audio left (with confirmation) |
+| `/upload` | Open upload page link (if configured) and show pending uploads |
+| `/import ID release` | Manually match a staged upload to an album URL or Deezer album ID |
+| `/chat [on\|off]` | Opt-in forwarding of Soulseek PMs to your private bot chat (reply to respond) |
+| `/provider` | Check optional download provider status |
+| `/sharescan` | Trigger an immediate Soulseek share rescan (when enabled) |
 
-Retagging refreshes track metadata from [Deezer](https://www.deezer.com/) and adds genres from
-[Last.fm](https://www.last.fm/api) when an API key is configured. It preserves audio, existing
-lyrics and embedded cover art. Use `/maintain` to update those fields separately. A preview expires
-after two hours and is invalidated by library changes made through the bot. Confirmation also
-checks whether the previewed files changed on disk. Open an album with `/library name`, select
-**Preview tag changes**, then confirm or discard. This uses the same planner and tag writers as
-`/retag`, scoped to that album; it keeps folder paths stable. A preview belongs to its initiating
-user and chat. Only one preview can be pending at a time.
+## Tagging & selected maintenance
 
-## Update selected fields
+- **`/retag`** refreshes tags from [Deezer](https://www.deezer.com/) and adds [Last.fm](https://www.last.fm/api) genres while preserving audio, existing lyrics, and embedded cover art.
+- **`/maintain`** (or **Edit fields** inside `/library`) lets you toggle **Titles**, **Genres**, **Lyrics** (synced via [LRCLIB](https://lrclib.net/), preserving plain text), and **Artwork** (embedded + `cover.jpg`). Tap Lyrics or Artwork twice to switch from **fill** to **replace**.
+- Previews are scoped to the initiating user/chat, expire after 2 hours, and refuse to apply if files changed on disk. Confirmation applies the exact previewed values and triggers a Navidrome scan.
+- Selected maintenance requires write access and refuses hard-linked files or access ACLs ([details](volume-permissions.md#maintenance-replacement-semantics)).
 
-Use `/maintain` for the whole library, or open an album with `/library name` and choose
-**Update selected fields**. Select any combination of:
+## Importing your own files
 
-- **Titles**: apply track titles from the identified Deezer release.
-- **Genres**: add Deezer and optional Last.fm genres, retaining your existing genres.
-- **Lyrics**: fill missing synced lyrics from [LRCLIB](https://lrclib.net/), retaining supplied plain text.
-- **Artwork**: fill missing embedded covers. A new `cover.jpg` is added when the album has no cover.
+Drop an album ZIP, folder, or individual audio files (`FLAC`, `MP3`, `M4A`, etc.) via:
+- The [browser upload page](setup.md#local-imports) (`/upload` or **Upload page** in `/start`, authenticated with `UPLOAD_HTTP_TOKEN`).
+- The watched server folder (`bot-data/uploads/`).
 
-Lyrics and artwork cycle through off, **fill missing**, and **replace existing** when tapped.
-Replacement updates existing content only after you select that mode and confirm the preview.
-Artwork replacement also updates `cover.jpg`; other artwork sidecars are retained.
+Files sent directly as Telegram attachments are not imported (Telegram's Bot API caps downloads at 20 MB).
 
-Choose **Preview changes**, review the selected modes, counts and changes, then **Confirm** or
-**Discard**. For large libraries, the preview shows a sample and totals. Unmatched tracks and
-unavailable lyrics or covers are reported and skipped. Missing synced lyrics are left alone
-when LRCLIB offers only plain text. Genres can still use Last.fm when Deezer cannot identify
-the album. No download provider is required.
+When files arrive, the owner picks how to import them:
+- **Keep original** — preserves bytes, tags, artwork, lyrics, filenames, and folder layout without metadata lookups.
+- **Identify** — matches the release on Deezer, writes canonical tags (preserving supplied artwork/lyrics), and fetches missing lyrics/genres.
+- `/import <id> <url or Deezer ID>` — manual release override.
 
-The same two-hour preview session and user/chat ownership checks apply as for `/retag`.
-`/retag confirm` and `/retag stop` also work for these previews. Changed files require a new
-preview. Updates use the values fetched during preview; failed writes preserve the original.
-FLAC, MP3 and M4A are supported. Audio, filenames,
-folders and unrelated tags stay unchanged. On completion, the bot requests a Navidrome scan;
-catalogue refresh may finish later.
-Selected maintenance requires write access to each existing file and refuses
-hard-linked files and files with access ACLs. See
-[replacement semantics](volume-permissions.md#maintenance-replacement-semantics).
+Unfinished uploads stay in staging across restarts without startup spam; run `/upload` to reopen their choices. Supported sidecars (artwork, booklets, CUE/LOG, LRC, playlists) move with the album once audio is filed.
 
-## Import an album
+## Deleting & cleanup
 
-Album downloads from [Bandcamp](https://get.bandcamp.help/en/articles/15263311-how-do-i-unzip-my-album-download)
-arrive as ZIP files. Use `/upload` or **Upload page** in `/start` to open the configured
-[browser upload page](setup.md#local-imports), enter the configured upload token, then choose
-your files. You can also copy an album ZIP or a folder of tracks into `bot-data/uploads/` on
-the server.
+- Deleting the last audio track of a release (including inside disc subfolders) removes the release folder and any emptied artist folder when only known sidecars remain.
+- Run `/cleanup` to preview and remove any existing audio-less release folders, then refresh Navidrome and shares.
 
-Both entry points also accept individual audio files, including MP3, M4A and FLAC.
-The page transfers your files to the bot; import progress and results are reported in Telegram.
-These are ways to supply your own audio and do not require a download provider.
+## Optional downloads
 
-Files sent directly in Telegram chats are not imported. The standard cloud Bot API only lets
-bots download files up to [20 MB](https://core.telegram.org/bots/api#getfile). Large ZIP archives
-can use the upload page or watched folder instead.
+Enable Soulseek via `slskd` ([provider guide](providers/soulseek.md)), then paste any Tidal, Spotify, Apple Music, Deezer, Shazam, or YouTube link:
+- Checks the local library first; queues multiple links in order.
+- Add `re` after a link to force a re-download (keeps a backup until the replacement succeeds).
+- Prefers lossless with optional lossy fallback; tap **✖ Cancel** at any stage (already-saved tracks stay).
+- Cover art is written only after audio lands in the library, so failed or cancelled runs leave no cover-only folders.
 
-After upload, the owner chooses in Telegram:
-
-- **Keep original files**: import without a metadata lookup. Preserve file bytes, tags, embedded
-  artwork, lyrics and filenames. Artist and album tags determine placement; untagged files use
-  `Unknown Artist` and the archive name. Existing album directories get a numbered new copy.
-- **Identify release**: identify from embedded links, ISRC/UPC, artist and album tags, or the
-  archive name, then apply Deezer metadata with optional Last.fm genres and LRCLIB lyrics.
-- `/import ID <album link or Deezer ID>`: select a release manually, including after a failed lookup.
-
-The upload message contains the import choices. The owner can reopen them with **Pending uploads**
-in the `/start` menu. Unfinished uploads survive restarts without repeat notifications; after a failed
-lookup, the bot shows the choices again. Until an import starts, audio stays in staging. No download provider is required for either mode. All uploads use the same
-handler regardless of where the files came from.
-
-Artwork and useful sidecars (PDF booklets, text notes, CUE sheets, logs, LRC lyrics, playlists
-and checksum files) travel with the album. Release tagging preserves supplied embedded artwork
-and lyric fields. When a sidecar name is already taken, both copies are retained. Original mode
-keeps directory structure within the album so relative playlist paths remain valid; release mode
-uses canonical audio filenames, so supplied playlists may need their paths adjusted.
-
-Matched tracks are tagged and moved into the library. Existing tracks are kept; redundant uploaded
-copies are removed. Unmatched tracks stay in staging. The Cancel button stops the import while
-keeping tracks already saved. FLAC, M4A and MP3 support tag writing.
-
-## Downloads
-
-Downloads are optional. The available provider is Soulseek through slskd; follow the
-[provider guide](providers/soulseek.md) to enable it. Send an album or track link from
-Tidal, Spotify, Apple Music, Deezer, Shazam or YouTube / YouTube Music. Links identify the music;
-with that provider enabled, the audio comes from Soulseek.
-The bot checks the local library first. Without a configured, available provider, it shows the
-identified release and offers import and setup instructions. Send the link again after setup
-or recovery; the declined request does not enter the download queue.
-
-Several links queue in order. Add `re` after a link to replace an existing copy; the original is
-kept until the replacement succeeds. Downloads prefer lossless files and offer a lossy fallback
-when available. The Cancel button stops a task while keeping tracks already saved.
-
-Selection details are in [source selection](source-selection.md).
+Selection policy: [source selection](source-selection.md).
