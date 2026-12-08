@@ -815,6 +815,40 @@ async def remove_completed_downloads() -> None:
         logger.debug("remove_completed_downloads failed: %s", e)
 
 
+# --- private messages -------------------------------------------------------
+
+async def get_conversations(*, include_inactive: bool = False) -> list[dict]:
+    """Return active Soulseek private conversations from slskd."""
+    client = _get_client()
+    raw = await asyncio.to_thread(
+        client.conversations.get_all,
+        includeInactive=include_inactive,
+    )
+    return list(raw or [])
+
+
+async def send_private_message(username: str, message: str) -> bool:
+    """Send a Soulseek private message to ``username`` via slskd."""
+    client = _get_client()
+    result = await asyncio.to_thread(client.conversations.send, username, message)
+    return bool(result)
+
+
+async def acknowledge_message(username: str, message_id) -> bool:
+    """Best-effort mark an incoming Soulseek PM as acknowledged."""
+    client = _get_client()
+    try:
+        return bool(await asyncio.to_thread(client.conversations.acknowledge, username, message_id))
+    except Exception as e:
+        logger.debug("acknowledge_message failed for %s/%s: %s", username, message_id, e)
+        return False
+
+
+def search_cooldown_remaining() -> float:
+    """Seconds left until the next Soulseek search may start, or 0.0 when clear."""
+    return max(0.0, _next_search_start - time.monotonic())
+
+
 # --- file location -----------------------------------------------------------
 
 def _safe_username(username: str) -> str:

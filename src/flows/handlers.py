@@ -9,9 +9,10 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from flows import common, library_actions, retag, downloads, catalog
+from flows import common, library_actions, retag, downloads, catalog, soulseek_chat, uploads as upload_flow
 from inline import _DELETE_PREFIX
 import config
+import navidrome
 import providers
 
 logger = logging.getLogger(__name__)
@@ -55,16 +56,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return await cmd_help(update, context)
     bot_me = await context.bot.get_me()
     msg = await update.message.reply_text(
-        f"<b>Commands:</b>\n"
-        f"/help — show all features\n"
-        f"/scan — trigger Navidrome library rescan\n"
-        f"/upload — import your music\n"
-        f"/maintain — choose library fields to update\n"
-        f"/provider — download provider status and setup\n\n"
-        f"Send a music link to identify a release and check your library.\n"
-        f"Import album ZIPs or audio files with /upload.\n"
-        f"Type <code>@{bot_me.username}</code> in any chat for inline mode, "
-        f"or use the buttons below.",
+        "Paste a music link to download (add <b>re</b> to force).\n"
+        f"Type <code>@{bot_me.username}</code> in any chat for inline mode, or /help.",
         parse_mode="HTML",
         reply_markup=_chat_shortcuts(update),
     )
@@ -77,8 +70,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def _inline_shortcuts() -> InlineKeyboardMarkup:
-    """Buttons that put ``@bot <mode>`` into the input field, so inline modes
-    don't have to be typed. The last one opens a chat picker instead."""
+    """Compact inline mode shortcuts — two clean rows of three."""
     b = InlineKeyboardButton
     return InlineKeyboardMarkup([
         [b("🔎 Search", switch_inline_query_current_chat=""),
@@ -87,59 +79,83 @@ def _inline_shortcuts() -> InlineKeyboardMarkup:
         [b("▶️ Playing", switch_inline_query_current_chat="np"),
          b("📝 Lyrics", switch_inline_query_current_chat="l"),
          b("🔗 Share", switch_inline_query_current_chat="s")],
-        [b("🎵 Send library audio", switch_inline_query_current_chat="audio ")],
-        [b("📤 Send playing to…", switch_inline_query="np")],
     ])
 
 
 def _chat_shortcuts(update: Update) -> InlineKeyboardMarkup:
-    markup = _inline_shortcuts()
-    rows = [[common._import_button()]]
-    chat = getattr(update, "effective_chat", None)
-    if config.ALLOWED_USERS and chat and chat.id == config.ALLOWED_USERS[0]:
-        rows.append([InlineKeyboardButton("📦 Pending uploads", callback_data="uploads:pending")])
-    return InlineKeyboardMarkup([*rows, *markup.inline_keyboard])
+    rows = list(_inline_shortcuts().inline_keyboard)
+    extra = []
+    if config.UPLOAD_WEB_URL:
+        extra.append(common._import_button())
+    if extra:
+        rows.append(extra)
+    return InlineKeyboardMarkup(rows)
 
 
 @common.authorized
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bot_me = await context.bot.get_me()
     await update.message.reply_text(
-        "<b>Import and identify</b>\n"
-        "Use /upload to import an album ZIP or audio files.\n"
-        "Send a music link from Tidal, Spotify, Apple Music, Deezer, Shazam or YouTube. "
-        "For other services, search by name. The bot checks your library first.\n"
-        "Downloads require a configured, available provider. "
-        "Add <b>re</b> after the link to force re-download.\n"
-        "Every download and upload import carries a ✖ Cancel button until it "
-        "finishes — tap it at any stage; tracks already saved stay.\n\n"
-        "<b>Inline mode</b>\n"
-        f"<code>@{bot_me.username} song name</code> — search Deezer\n"
-        f"<code>@{bot_me.username} np</code> — now playing as audio\n"
-        f"<code>@{bot_me.username} s</code> — share link for current track\n"
-        f"<code>@{bot_me.username} l</code> — lyrics for current track\n"
-        f"<code>@{bot_me.username} lib name</code> — search library links\n"
-        f"<code>@{bot_me.username} audio name</code> — select and send library audio\n"
-        f"<code>@{bot_me.username} del name</code> — delete an album or a track\n\n"
+        "<b>Links</b> — paste any music URL (add <code>re</code> to force)\n\n"
+        f"<b>Inline</b> (<code>@{bot_me.username} …</code>)\n"
+        "<code>query</code> · search Deezer\n"
+        "<code>lib …</code> · library · <code>audio …</code> · send file · <code>del …</code> · delete\n"
+        "<code>np</code> · playing · <code>l</code> · lyrics · <code>s</code> · share\n\n"
         "<b>Commands</b>\n"
-        "/scan — trigger Navidrome library rescan\n"
-        "/upload — import your music\n"
-        "/provider — download provider status and setup\n"
-        "/stats — library statistics\n"
-        "/library name — open an album and preview its tag changes\n"
-        "/maintain — choose library fields to update\n"
-        "/import ID release — manually select an upload release\n"
-        "/retag — refresh tags on every album from Deezer + Last.fm "
-        "(dry-run, then <code>/retag confirm</code>)",
+        "/status — active downloads &amp; services\n"
+        "/scan — rescan Navidrome\n"
+        "/stats — library size\n"
+        "/library — browse &amp; edit albums\n"
+        "/cleanup — remove audio-less folders\n"
+        "/chat — Soulseek PM notifications\n"
+        "/upload — upload link &amp; pending imports\n"
+        "/retag — refresh all tags",
         parse_mode="HTML",
-        reply_markup=_chat_shortcuts(update),
     )
 
 
 @common.authorized
 async def cmd_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    note = await library_actions._trigger_scan()
-    await update.message.reply_text(note)
+    if not config.NAVI_LOGIN or not config.NAVI_PASS:
+        await update.message.reply_text("Navidrome scan not configured (NAVIDROME_USER/NAVIDROME_PASS not set).")
+        return
+    try:
+        await navidrome.start_scan()
+    except navidrome.NavidromeAuthError:
+        await update.message.reply_text("✖ Navidrome scan failed: wrong credentials.")
+        return
+    except Exception as e:
+        await update.message.reply_text(f"✖ Navidrome scan failed: {common._short(e)}")
+        return
+
+    status_msg = await update.message.reply_text("Navidrome scan requested…")
+
+    async def _track():
+        try:
+            done, info = await navidrome.wait_for_scan()
+        except Exception as e:
+            await common.safe_edit(
+                status_msg,
+                f"✖ Navidrome scan status failed: {common._short(e)}",
+                final=True,
+            )
+            return
+        count = info.get("count")
+        count_str = f" ({count} tracks)" if isinstance(count, int) else ""
+        if done:
+            await common.safe_edit(
+                status_msg,
+                f"✓ Navidrome scan complete{count_str}.",
+                final=True,
+            )
+        else:
+            await common.safe_edit(
+                status_msg,
+                f"Navidrome scan still running{count_str}.",
+                final=True,
+            )
+
+    common._spawn_background(_track())
 
 
 @common.authorized
@@ -163,6 +179,47 @@ async def _handle_import_help(update: Update, context: ContextTypes.DEFAULT_TYPE
 @common.authorized
 async def cmd_upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await common._send_import_help(update.message)
+    if upload_flow._upload_choices._owner(update):
+        io = common.ChatIO.from_update(update)
+        await upload_flow._upload_choices.restore(io)
+
+
+@common.authorized
+async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    runs = list(common._active_runs.values())
+    if runs:
+        kinds = ", ".join(r.kind for r in runs)
+        runs_line = f"{len(runs)} active ({kinds})"
+    else:
+        runs_line = "idle"
+
+    prov = await providers.check()
+    cooldown = providers.search_cooldown_remaining()
+    prov_line = prov.state
+    if cooldown >= 1:
+        prov_line += f" (search cooldown {int(cooldown)}s)"
+
+    if not config.NAVI_LOGIN or not config.NAVI_PASS:
+        navi_line = "not configured"
+    else:
+        try:
+            scan = await navidrome.get_scan_status()
+            if scan.get("scanning"):
+                cnt = scan.get("count")
+                navi_line = f"scanning ({cnt} tracks)" if isinstance(cnt, int) else "scanning"
+            else:
+                navi_line = "ok"
+        except navidrome.NavidromeAuthError:
+            navi_line = "auth error"
+        except Exception:
+            navi_line = "unreachable"
+
+    lines = [
+        f"<b>Downloads:</b> {runs_line}",
+        f"<b>Soulseek:</b> {prov_line}",
+        f"<b>Navidrome:</b> {navi_line}",
+    ]
+    await update.message.reply_text("\n".join(lines), parse_mode="HTML")
 
 
 @common.authorized
@@ -189,6 +246,9 @@ async def cmd_retag(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 @common.authorized
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await soulseek_chat.handle_reply(update, context):
+        return
+
     text = update.message.text or ""
 
     if text.startswith(_DELETE_PREFIX):

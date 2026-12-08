@@ -259,13 +259,12 @@ def _provider_actions() -> InlineKeyboardMarkup:
 
 async def _send_import_help(message):
     if config.UPLOAD_WEB_URL:
-        text = "Upload an album ZIP or audio file. Choose how to import it here."
-        button = _import_button()
+        await message.reply_text(
+            "Drop an album ZIP or audio files:",
+            reply_markup=InlineKeyboardMarkup([[_import_button()]]),
+        )
     else:
-        text = ("Copy an album ZIP or audio files to the server's upload folder. "
-                "Import choices appear here.")
-        button = InlineKeyboardButton("Upload setup", url=_UPLOAD_GUIDE)
-    await message.reply_text(text, reply_markup=InlineKeyboardMarkup([[button]]))
+        await message.reply_text("Drop an album ZIP or audio files into the uploads folder.")
 
 
 class ChatIO:

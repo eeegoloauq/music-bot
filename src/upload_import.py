@@ -45,7 +45,7 @@ from library.files import (
 )
 from library.tagger import _patch_missing_tags
 from library.importing import (
-    _download_cover, _result_dict, write_import_tags,
+    _download_cover, save_cover, cleanup_empty_release_dir, _result_dict, write_import_tags,
     run_to_completion,
 )
 from library.writing import copy_into_library
@@ -390,7 +390,6 @@ async def import_staged_album(album: dict, staging_dir: str, dest_dir: str,
     existing_dir = await asyncio.to_thread(_locate_existing_album, dest_dir, album)
     album_dir = existing_dir or _ensure_album_dir(
         dest_dir, _sanitize(album["artist"]), _sanitize(album["title"]))
-    await run_to_completion(asyncio.to_thread(_preserve_extras, staging_dir, album_dir))
     cover_data = await _download_cover(album.get("cover_uuid", ""), album_dir)
 
     skipped = with_lyrics = 0
@@ -438,6 +437,11 @@ async def import_staged_album(album: dict, staging_dir: str, dest_dir: str,
                     i, total, track["title"], format_label)
 
     downloaded = progress["saved"]
+    if downloaded > 0 or skipped > 0:
+        await run_to_completion(asyncio.to_thread(_preserve_extras, staging_dir, album_dir))
+        save_cover(album_dir, cover_data)
+    elif not existing_dir:
+        cleanup_empty_release_dir(album_dir, dest_dir)
     leftovers = await asyncio.to_thread(_staged_audio, staging_dir)
     if not leftovers:
         # Keep unsupported extras recoverable; supported sidecars were copied.

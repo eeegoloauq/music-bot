@@ -21,7 +21,7 @@ import mutagen
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 
-from config import ALLOWED_USERS, MUSIC_DIR
+from config import ALLOWED_USERS, MUSIC_DIR, NAVI_PUBLIC_URL
 from library.files import AUDIO_EXTS as _AUDIO_EXTS, _title_from_filename
 import metadata
 import navidrome
@@ -42,8 +42,9 @@ _UPLOAD_FAILED_TTL = 3600  # seconds
 _TG_MAX_AUDIO_BYTES = 50 * 1024 * 1024  # Telegram bot upload limit
 # entry_id -> share URL
 _share_url_cache: OrderedDict[str, str] = OrderedDict()
-# Selection tokens hold only metadata; searching never uploads audio.
+# Selection tokens hold only metadata; searching never uploads audio or creates shares.
 _audio_choices: OrderedDict[str, tuple[int, dict]] = OrderedDict()
+_share_choices: OrderedDict[str, tuple[int, str, str]] = OrderedDict()
 
 
 def _cache_set(cache: OrderedDict, key: str, value) -> None:
@@ -372,18 +373,21 @@ async def _fetch_album_covers(cover_album_ids: list[tuple[str, str]]) -> dict[st
 
 
 def _album_result(title: str, artist: str, tracks: int,
-                  cover_url: str | None, message: str) -> InlineQueryResultArticle:
+                  cover_url: str | None, message: str,
+                  reply_markup=None) -> InlineQueryResultArticle:
     return InlineQueryResultArticle(
         id=str(uuid4()),
         title=f"{title} ({tracks} tracks)",
         description=artist,
         thumbnail_url=cover_url or None,
         input_message_content=InputTextMessageContent(message),
+        reply_markup=reply_markup,
     )
 
 
 def _track_result(title: str, artist: str, album: str, duration: int,
-                  cover_url: str | None, message: str) -> InlineQueryResultArticle:
+                  cover_url: str | None, message: str,
+                  reply_markup=None) -> InlineQueryResultArticle:
     mins, secs = divmod(duration, 60)
     return InlineQueryResultArticle(
         id=str(uuid4()),
@@ -391,6 +395,7 @@ def _track_result(title: str, artist: str, album: str, duration: int,
         description=f"{artist} — {album} · {mins}:{secs:02d}",
         thumbnail_url=cover_url or None,
         input_message_content=InputTextMessageContent(message),
+        reply_markup=reply_markup,
     )
 
 
@@ -519,8 +524,45 @@ async def _inline_lyrics(update: Update, playing: list[dict]):
         await update.inline_query.answer([], cache_time=10, is_personal=True)
 
 
+def _share_button(user_id: int, entry_id: str, label: str) -> InlineKeyboardMarkup | None:
+    """Attach an on-demand share button without creating a Navidrome share during search."""
+    if not entry_id or not NAVI_PUBLIC_URL:
+        return None
+    token = uuid4().hex[:16]
+    _cache_set(_share_choices, token, (user_id, entry_id, label))
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("🔗 Share link", callback_data=f"share:{token}"),
+    ]])
+
+
+async def handle_share_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Create a public Navidrome share only when the user explicitly clicks Share."""
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    user_id = query.from_user.id if query.from_user else None
+    if user_id not in ALLOWED_USERS:
+        await query.answer("Not allowed.", show_alert=False)
+        return
+    token = query.data.split(":", 1)[1] if ":" in query.data else ""
+    choice = _share_choices.get(token)
+    if choice is None:
+        await query.answer("Expired — search again.", show_alert=False)
+        return
+    owner_id, entry_id, label = choice
+    if user_id != owner_id:
+        await query.answer("Only the requester can share this.", show_alert=False)
+        return
+    share_url = await _get_share_url(entry_id, label)
+    if not share_url:
+        await query.answer("Could not create share link.", show_alert=True)
+        return
+    await query.answer()
+    await query.edit_message_text(f"{label}\n{share_url}", reply_markup=None)
+
+
 async def _inline_lib_search(update: Update, query: str):
-    """Search Navidrome library and return results with share links and cover art."""
+    """Search Navidrome library read-only; share links are created only on demand."""
     try:
         search_result = await navidrome.search(query)
     except Exception as e:
@@ -542,26 +584,27 @@ async def _inline_lib_search(update: Update, query: str):
                 cover_album_ids[album_id] = m.group(1)
 
     cover_urls = await _fetch_album_covers(list(cover_album_ids.items()))
+    user_id = update.effective_user.id
 
     results = []
     for album in albums:
         nd_id = album.get("id", "")
-        share_url = await _get_share_url(nd_id, f"{album.get('artist', '')} — {album.get('name', '')}")
-        content = share_url or f"{album.get('artist', '')} — {album.get('name', '')}"
+        label = f"{album.get('artist', '')} — {album.get('name', '')}"
         results.append(_album_result(
             album.get("name", "Unknown"), album.get("artist", ""),
             album.get("songCount", 0), cover_urls.get(nd_id),
-            content,
+            label,
+            reply_markup=_share_button(user_id, nd_id, label),
         ))
 
     for song in songs:
         song_id = song.get("id", "")
-        share_url = await _get_share_url(song_id, f"{song.get('artist', '')} — {song.get('title', '')}")
-        content = share_url or f"{song.get('artist', '')} — {song.get('title', '')}"
+        label = f"{song.get('artist', '')} — {song.get('title', '')}"
         results.append(_track_result(
             song.get("title", "Unknown"), song.get("artist", ""),
             song.get("album", ""), song.get("duration", 0),
-            cover_urls.get(song.get("albumId", "")), content,
+            cover_urls.get(song.get("albumId", "")), label,
+            reply_markup=_share_button(user_id, song_id, label),
         ))
 
     await update.inline_query.answer(results, cache_time=15, is_personal=True)

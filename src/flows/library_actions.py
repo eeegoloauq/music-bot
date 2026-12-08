@@ -27,6 +27,7 @@ _CACHE_MAX = 500
 
 
 _pending_deletes: dict[str, tuple[str, bool]] = {}
+_pending_cleanups: dict[str, tuple[int, int, list[str]]] = {}
 
 
 def _collect_stats() -> dict:
@@ -173,19 +174,55 @@ async def _delete_album(full_path: str) -> str:
     return f"Deleted: {label}\n{scan_note}"
 
 
+def _release_folder_for_track(full_path: str) -> str | None:
+    """Return the ``Artist/Album`` release folder for a track inside MUSIC_DIR,
+    supporting both flat ``Artist/Album/track`` and disc subfolders like
+    ``Artist/Album/Disc 1/track``."""
+    rel = os.path.relpath(full_path, config.MUSIC_DIR)
+    parts = rel.split(os.sep)
+    if len(parts) < 3 or parts[0] in ("", ".", ".."):
+        return None
+    return os.path.join(config.MUSIC_DIR, parts[0], parts[1])
+
+
+def find_audioless_releases(music_dir: str | None = None) -> list[str]:
+    """Return release folders (``Artist/Album``) that contain no audio files
+    and only known sidecar files (or are empty)."""
+    root = music_dir or config.MUSIC_DIR
+    if not os.path.isdir(root):
+        return []
+    found: list[str] = []
+    for artist_entry in sorted(os.scandir(root), key=lambda e: e.name.casefold()):
+        if (artist_entry.is_symlink() or not artist_entry.is_dir()
+                or artist_entry.name.startswith((".", "lost"))):
+            continue
+        for album_entry in sorted(os.scandir(artist_entry.path), key=lambda e: e.name.casefold()):
+            if album_entry.is_symlink() or not album_entry.is_dir():
+                continue
+            if _count_audio(album_entry.path) == 0 and _only_leftovers(album_entry.path):
+                found.append(album_entry.path)
+    return found
+
+
 async def _delete_track(full_path: str) -> str:
     """Delete one track. When only covers, lyrics and the like are left in its
-    album folder, the folder and an emptied artist folder go too — only for
-    the usual Artist/Album/track layout, so it never climbs to the library root."""
+    release folder (including disc subfolders), remove the whole release folder
+    and an emptied artist folder."""
     label = _delete_label(full_path)
-    album_dir = os.path.dirname(full_path)
-    tidy = (os.path.relpath(full_path, config.MUSIC_DIR).count(os.sep) == 2
-            and not os.path.islink(album_dir))  # rmtree refuses links
+    album_dir = _release_folder_for_track(full_path)
+    tidy = bool(album_dir and not os.path.islink(album_dir))  # rmtree refuses links
 
     def _remove() -> bool:
         os.remove(full_path)
-        # Walked, not listed: files in a nested CD1/ folder count too.
-        if not tidy or not _only_leftovers(album_dir):
+        if not tidy or not album_dir:
+            return False
+        # Clean up emptied disc subfolders between the track and the release folder.
+        parent = os.path.dirname(full_path)
+        while os.path.realpath(parent) != os.path.realpath(album_dir):
+            if not _remove_if_empty(parent):
+                break
+            parent = os.path.dirname(parent)
+        if _count_audio(album_dir) > 0 or not _only_leftovers(album_dir):
             return False
         shutil.rmtree(album_dir)
         return True
@@ -193,7 +230,7 @@ async def _delete_track(full_path: str) -> str:
     album_gone = await asyncio.to_thread(_remove)
     logger.info("Deleted track: %s", os.path.relpath(full_path, config.MUSIC_DIR))
     state._invalidate_retag_session("track deleted")
-    if album_gone:
+    if album_gone and album_dir:
         logger.info("Removed album folder with no audio left: %s",
                     os.path.relpath(album_dir, config.MUSIC_DIR))
         artist_dir = os.path.dirname(album_dir)
@@ -201,6 +238,88 @@ async def _delete_track(full_path: str) -> str:
             logger.info("Removed empty artist folder: %s", os.path.basename(artist_dir))
     scan_note = await _trigger_scan(slskd_mode="scheduled")
     return f"Deleted: {label}\n{scan_note}"
+
+
+async def cmd_cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Preview release folders without audio and ask for confirmation before removing them."""
+    user_id = update.effective_user.id if update.effective_user else None
+    if user_id not in config.ALLOWED_USERS:
+        return
+    folders = await asyncio.to_thread(find_audioless_releases, config.MUSIC_DIR)
+    if not folders:
+        await update.message.reply_text("No audio-less release folders found.")
+        return
+
+    rels = [os.path.relpath(p, config.MUSIC_DIR) for p in folders]
+    cid = uuid.uuid4().hex[:12]
+    _pending_cleanups[cid] = (user_id, update.effective_chat.id, rels)
+
+    shown = "\n".join(f"• {r}" for r in rels[:20])
+    more = f"\n+{len(rels) - 20} more" if len(rels) > 20 else ""
+    await update.message.reply_text(
+        f"Audio-less release folders ({len(rels)}):\n{shown}{more}",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton(f"🗑 Delete {len(rels)}", callback_data=f"cleanup:yes:{cid}"),
+            InlineKeyboardButton("✖ Cancel", callback_data=f"cleanup:no:{cid}"),
+        ]]),
+    )
+
+
+async def _handle_cleanup_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    user_id = query.from_user.id if query.from_user else None
+    if user_id not in config.ALLOWED_USERS:
+        await query.answer("Not allowed.", show_alert=False)
+        return
+    _, action, cid = query.data.split(":", 2)
+    pending = _pending_cleanups.pop(cid, None)
+    if pending is None:
+        await query.answer("Prompt expired.", show_alert=False)
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_reply_markup(reply_markup=None)
+        return
+    owner_id, chat_id, rels = pending
+    if user_id != owner_id or (update.effective_chat and update.effective_chat.id != chat_id):
+        _pending_cleanups[cid] = pending
+        await query.answer("Only the requester can confirm this.", show_alert=False)
+        return
+
+    with contextlib.suppress(TelegramError):
+        await query.answer()
+
+    if action != "yes":
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text("Cancelled.")
+        return
+
+    def _run_cleanup() -> tuple[int, int]:
+        removed = 0
+        skipped = 0
+        for rel in rels:
+            full_path, err = _check_delete_path(rel)
+            if err or not full_path or not os.path.isdir(full_path):
+                skipped += 1
+                continue
+            if _count_audio(full_path) > 0 or not _only_leftovers(full_path):
+                skipped += 1
+                continue
+            shutil.rmtree(full_path)
+            removed += 1
+            _remove_if_empty(os.path.dirname(full_path))
+        return removed, skipped
+
+    removed, skipped = await asyncio.to_thread(_run_cleanup)
+    if removed:
+        state._invalidate_retag_session("audio-less folders cleaned up")
+        scan_note = await _trigger_scan(slskd_mode="scheduled")
+        extra = f" ({skipped} skipped)" if skipped else ""
+        text = f"Removed {removed} folder(s){extra}.\n{scan_note}"
+    else:
+        text = "Nothing removed (folders changed or now contain audio)."
+    with contextlib.suppress(TelegramError):
+        await query.edit_message_text(text)
 
 
 async def _trigger_scan(*, slskd_mode: str = "none") -> str:
@@ -229,7 +348,7 @@ async def _trigger_scan(*, slskd_mode: str = "none") -> str:
         return f"{note} {slskd_note}".strip()
     try:
         await navidrome.start_scan()
-        note = "Library scan triggered."
+        note = "Library scan requested."
         return f"{note} {slskd_note}".strip()
     except navidrome.NavidromeAuthError:
         logger.warning("Navidrome scan: wrong credentials")

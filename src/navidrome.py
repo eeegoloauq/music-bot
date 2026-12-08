@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -152,8 +153,37 @@ async def get_cover_art(cover_id: str, size: int = 300) -> bytes:
         return await resp.read()
 
 
-async def start_scan() -> None:
-    await _api_json("rest/startScan")
+async def ping() -> bool:
+    """Check Navidrome reachability and credentials."""
+    await _api_json("rest/ping")
+    return True
+
+
+async def start_scan() -> dict:
+    root = await _api_json("rest/startScan")
+    return root.get("scanStatus") or {}
+
+
+async def get_scan_status() -> dict:
+    root = await _api_json("rest/getScanStatus")
+    return root.get("scanStatus") or {}
+
+
+async def wait_for_scan(*, timeout_secs: float = 120.0,
+                        poll_interval: float = 2.0) -> tuple[bool, dict]:
+    """Poll ``getScanStatus`` until scanning finishes or timeout elapses.
+
+    Returns ``(completed, last_status_dict)``.
+    """
+    deadline = asyncio.get_running_loop().time() + timeout_secs
+    last: dict = {}
+    while True:
+        last = await get_scan_status()
+        if not last.get("scanning", False):
+            return True, last
+        if asyncio.get_running_loop().time() >= deadline:
+            return False, last
+        await asyncio.sleep(poll_interval)
 
 
 async def create_share(entry_id: str, description: str = "") -> str | None:

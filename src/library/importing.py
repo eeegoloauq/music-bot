@@ -37,7 +37,39 @@ async def run_to_completion(coro):
         raise
 
 
+def save_cover(album_dir: str, cover_data: bytes | None) -> bool:
+    """Write ``cover.jpg`` into ``album_dir`` if it does not already exist."""
+    if not cover_data:
+        return False
+    cover_path = os.path.join(album_dir, "cover.jpg")
+    if os.path.exists(cover_path):
+        return False
+    try:
+        with new_library_file(cover_path) as f:
+            f.write(cover_data)
+        return True
+    except FileExistsError:
+        return False
+    except OSError:
+        logger.warning("Failed to save cover art to %s", cover_path)
+        return False
+
+
+def cleanup_empty_release_dir(album_dir: str, dest_dir: str) -> None:
+    """Remove ``album_dir`` and its parent artist dir if they are empty."""
+    with contextlib.suppress(OSError):
+        if os.path.isdir(album_dir) and not os.listdir(album_dir):
+            os.rmdir(album_dir)
+            artist_dir = os.path.dirname(album_dir)
+            if (os.path.realpath(artist_dir) != os.path.realpath(dest_dir)
+                    and os.path.isdir(artist_dir) and not os.listdir(artist_dir)):
+                os.rmdir(artist_dir)
+
+
 async def _download_cover(cover_uuid: str, album_dir: str) -> bytes | None:
+    """Fetch cover art bytes (from an existing ``cover.jpg`` or Deezer CDN)
+    without creating ``cover.jpg`` on disk. Call ``save_cover()`` only after
+    audio has landed in ``album_dir``."""
     if not cover_uuid:
         return None
     cover_path = os.path.join(album_dir, "cover.jpg")
@@ -49,15 +81,7 @@ async def _download_cover(cover_uuid: str, album_dir: str) -> bytes | None:
     try:
         async with session.get(cover_url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
             if resp.status == 200:
-                cover_data = await resp.read()
-                try:
-                    with new_library_file(cover_path) as f:
-                        f.write(cover_data)
-                except FileExistsError:
-                    # An upload or another library writer supplied art meanwhile.
-                    with open(cover_path, "rb") as f:
-                        return f.read()
-                return cover_data
+                return await resp.read()
     except Exception:
         logger.warning("Failed to download cover art")
     return None

@@ -412,14 +412,12 @@ def test_import_buttons_reach_their_own_handlers(monkeypatch, data, callback):
     assert handler.callback == expected
 
 
-def test_owner_start_menu_has_pending_upload_button(monkeypatch):
+def test_start_menu_stays_clean_without_pending_upload_clutter(monkeypatch):
     monkeypatch.setattr(config, "ALLOWED_USERS", [1])
+    monkeypatch.setattr(config, "UPLOAD_WEB_URL", "")
     owner = SimpleNamespace(effective_chat=SimpleNamespace(id=1))
-    other = SimpleNamespace(effective_chat=SimpleNamespace(id=2))
-    assert any(b.callback_data == "uploads:pending"
-               for row in handlers._chat_shortcuts(owner).inline_keyboard for b in row)
     assert not any(b.callback_data == "uploads:pending"
-                   for row in handlers._chat_shortcuts(other).inline_keyboard for b in row)
+                   for row in handlers._chat_shortcuts(owner).inline_keyboard for b in row)
 
 
 async def test_repeated_startup_keeps_pending_uploads_quiet_and_announces_new_ones(monkeypatch):

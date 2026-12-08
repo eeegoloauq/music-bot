@@ -225,8 +225,9 @@ async def run():
 asyncio.run(run())
 assert len(started) == 1, started
 commands = app.bot.set_my_commands.call_args.args[0]
-assert "provider" in [c.command for c in commands]
+assert "status" in [c.command for c in commands]
 assert "sharescan" not in [c.command for c in commands]
+assert "chat" not in [c.command for c in commands]
 '''
     env = {**os.environ, "DOWNLOAD_PROVIDER": "none", "CONFIG_FILE": str(config)}
     result = subprocess.run([sys.executable, "-c", script,

@@ -32,14 +32,12 @@ class UploadChoices:
             return
         key = os.path.basename(report.staging_dir)
         await io.reply_text(
-            f"📦 {report.name}: {len(report.audio)} audio file(s).\n"
-            "Keep original tags, artwork and filenames, or identify a release.\n"
-            f"To select a release manually: /import {key} <album link or Deezer ID>\n"
-            "Files stay here until you choose. Pending uploads are available from the start menu.",
-            reply_markup=InlineKeyboardMarkup([
-                [Button("Keep original files", callback_data=f"import:original:{key}")],
-                [Button("Identify release", callback_data=f"import:match:{key}")],
-            ]))
+            f"📦 {report.name} ({len(report.audio)} files)\n"
+            f"Manual: /import {key} <url or id>",
+            reply_markup=InlineKeyboardMarkup([[
+                Button("Keep original", callback_data=f"import:original:{key}"),
+                Button("Identify", callback_data=f"import:match:{key}"),
+            ]]))
 
     async def list_pending(self, update, context):
         if not self._owner(update):

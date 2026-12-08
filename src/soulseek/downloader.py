@@ -25,7 +25,8 @@ from library.files import (
 )
 from library.tagger import _patch_missing_tags
 from library.importing import (
-    run_to_completion, _download_cover, _move_into_library,
+    run_to_completion, _download_cover, save_cover, cleanup_empty_release_dir,
+    _move_into_library,
     _write_tags_force, _result_dict,
 )
 
@@ -469,6 +470,7 @@ async def download_single_track(
     elapsed = time.monotonic() - t0
     await emit(t="track", i=1, state="done", title=track["title"],
                fmt=fmt, peer=chosen.username)
+    save_cover(album_dir, cover_data)
     speed = (size / (1024 * 1024)) / elapsed if elapsed > 0 else 0
     logger.info(
         "Track: %s — %s | %.1fMB in %.1fs (%.1f MB/s) [%s] from %s",
@@ -555,6 +557,10 @@ async def download_album(
         skipped = len(existing_map)
 
     if not to_download:
+        if existing_map:
+            save_cover(album_dir, cover_data)
+        elif existing_album_dir is None:
+            cleanup_empty_release_dir(album_dir, dest_dir)
         return _result_dict(album_dir, downloaded, skipped, failed, total,
                             format_label, with_lyrics)
 
@@ -869,6 +875,11 @@ async def download_album(
     source_counts: dict[str, int] = {}
     for peer in track_provenance.values():
         source_counts[peer] = source_counts.get(peer, 0) + 1
+
+    if downloaded > 0 or existing_map:
+        save_cover(album_dir, cover_data)
+    elif existing_album_dir is None:
+        cleanup_empty_release_dir(album_dir, dest_dir)
 
     return _result_dict(album_dir, downloaded, skipped, failed, total,
                         format_label, with_lyrics,

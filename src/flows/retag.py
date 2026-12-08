@@ -210,13 +210,14 @@ def _retag_snapshot(plans: list) -> tuple:
 
 def _maintenance_picker(selection: dict):
     token = selection["token"]
-    rows = []
+    buttons = []
     for name in maintenance.FIELDS:
         mode = selection["fields"].get(name, 0)
-        label = ("replace existing" if mode == 2 else "fill missing") if name in {"lyrics", "artwork"} else "on"
-        text = f"{'✓' if mode else '○'} {name.title()}" + (f": {label}" if mode else "")
-        rows.append([InlineKeyboardButton(text, callback_data=f"maintain:{name}:{token}")])
-    rows.append([InlineKeyboardButton("Preview changes", callback_data=f"maintain:preview:{token}"),
+        suffix = (" (replace)" if mode == 2 else " (fill)") if name in {"lyrics", "artwork"} and mode else ""
+        text = f"{'✓' if mode else '○'} {name.title()}{suffix}"
+        buttons.append(InlineKeyboardButton(text, callback_data=f"maintain:{name}:{token}"))
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    rows.append([InlineKeyboardButton("Preview", callback_data=f"maintain:preview:{token}"),
                  InlineKeyboardButton("Close", callback_data=f"maintain:close:{token}")])
     return InlineKeyboardMarkup(rows)
 
@@ -228,8 +229,7 @@ async def _show_maintenance_picker(update: Update, context, folder: str | None =
     context.user_data["maintenance_selection"] = selection
     scope = os.path.basename(folder) if folder else "Entire library"
     await update.effective_message.reply_text(
-        f"Update fields · {scope}\nChoose fields, then preview. "
-        "Tap Lyrics or Artwork again to allow replacement of existing content.",
+        f"Edit fields · {scope}",
         reply_markup=_maintenance_picker(selection))
 
 

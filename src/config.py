@@ -62,3 +62,7 @@ if UPLOAD_WEB_URL:
     if (_upload_url.scheme not in {"http", "https"} or not _upload_url.hostname
             or _upload_url.username is not None or _upload_url.password is not None):
         raise ValueError("UPLOAD_WEB_URL must be an HTTP(S) URL without credentials")
+
+# Soulseek private messages forwarding (opt-in per user via /chat).
+SLSKD_CHAT_POLL_SECS = int(os.getenv("SLSKD_CHAT_POLL_SECS", "15"))
+SLSK_CHAT_STATE_PATH = os.getenv("SLSK_CHAT_STATE_PATH", "/data/slsk-chat.json")

@@ -38,8 +38,10 @@ async def test_button_query_reaches_its_mode(monkeypatch, query, handler):
     called.assert_awaited_once()
 
 
-def test_send_to_chat_button_shares_now_playing():
-    assert _buttons()[-1].switch_inline_query == "np"
+def test_inline_shortcuts_stay_compact():
+    rows = handlers._inline_shortcuts().inline_keyboard
+    assert len(rows) == 2
+    assert len(_buttons()) == 6
 
 
 @pytest.mark.parametrize("pinned_by,pins", [(None, 1), (42, 0), (7, 1)])

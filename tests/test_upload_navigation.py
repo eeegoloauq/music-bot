@@ -24,30 +24,35 @@ def upload_update(monkeypatch):
 
 @pytest.mark.parametrize("url", ["", "http://music.example.com:8080/upload"])
 @pytest.mark.parametrize("handler", [handlers.cmd_upload, handlers._handle_import_help])
-async def test_upload_instructions_link_to_page_or_setup(monkeypatch, upload_update, url, handler):
+async def test_upload_instructions_link_to_page_or_folder(monkeypatch, upload_update, url, handler):
     monkeypatch.setattr(config, "UPLOAD_WEB_URL", url)
+    upload_update.get_bot = lambda: SimpleNamespace()
+    monkeypatch.setattr("flows.uploads._upload_choices.restore", AsyncMock(return_value=False))
     await handler(upload_update, None)
     text = upload_update.message.reply_text.call_args.args[0]
-    button = upload_update.message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
-    assert button.url == (url or common._UPLOAD_GUIDE)
-    assert button.callback_data is None
-    assert "here" in text
-    assert "watched" not in text
+    markup = upload_update.message.reply_text.call_args.kwargs.get("reply_markup")
+    if url:
+        button = markup.inline_keyboard[0][0]
+        assert button.url == url
+        assert button.callback_data is None
+    else:
+        assert markup is None
+        assert "folder" in text
     if handler is handlers._handle_import_help:
         upload_update.callback_query.answer.assert_awaited_once()
 
 
 @pytest.mark.parametrize("url", ["", "https://music.example.com/import"])
-def test_menu_and_provider_fallback_offer_the_same_upload_entry(monkeypatch, upload_update, url):
+def test_menu_shows_upload_button_only_when_web_url_configured(monkeypatch, upload_update, url):
     monkeypatch.setattr(config, "UPLOAD_WEB_URL", url)
-    menu_button = handlers._chat_shortcuts(upload_update).inline_keyboard[0][0]
+    buttons = [b for row in handlers._chat_shortcuts(upload_update).inline_keyboard for b in row]
     fallback_button, providers_button = common._provider_actions().inline_keyboard[0]
-    assert menu_button == fallback_button
     if url:
-        assert menu_button.url == url
-        assert "Upload page" in menu_button.text
+        assert any(b.url == url and "Upload page" in b.text for b in buttons)
+        assert fallback_button.url == url
     else:
-        assert menu_button.callback_data == "import:help"
+        assert not any(b.callback_data == "import:help" for b in buttons)
+        assert fallback_button.callback_data == "import:help"
     assert providers_button.text == "Providers"
     assert providers_button.url.endswith("/tree/main/docs/providers")
 

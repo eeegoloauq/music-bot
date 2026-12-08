@@ -1,5 +1,6 @@
 """Application composition and process lifecycle."""
 
+import asyncio
 import contextlib
 import errno
 import logging
@@ -19,9 +20,9 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from flows import common, downloads, handlers
+from flows import common, downloads, handlers, library_actions, soulseek_chat
 from flows import uploads as upload_flow
-from inline import handle_inline_query
+from inline import handle_inline_query, handle_share_callback
 import config
 import journal
 import metadata
@@ -57,18 +58,33 @@ async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> 
     logger.exception("Unhandled exception", exc_info=context.error)
 
 
+_ORPHAN_SWEEP_INTERVAL_SECS = 6 * 3600
+
+
+async def _periodic_orphan_cleanup() -> None:
+    while True:
+        await asyncio.sleep(_ORPHAN_SWEEP_INTERVAL_SECS)
+        try:
+            await providers.cleanup_orphan_staging()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Periodic orphan staging sweep failed")
+
+
 async def _post_init(app: Application) -> None:
     commands = [
-        BotCommand("help", "Show all features"),
-        BotCommand("scan", "Trigger Navidrome library rescan"),
-        BotCommand("upload", "Import your music"),
-        BotCommand("provider", "Download provider status and setup"),
-        BotCommand("stats", "Library statistics"),
-        BotCommand("library", "Browse albums and preview tag changes"),
-        BotCommand("maintain", "Choose library fields to update"),
-        BotCommand("import", "Select an upload release manually"),
-        BotCommand("retag", "Re-tag library from current Deezer + Last.fm metadata"),
+        BotCommand("status", "Active downloads and services"),
+        BotCommand("scan", "Rescan Navidrome library"),
+        BotCommand("stats", "Library size"),
+        BotCommand("library", "Browse and edit albums"),
+        BotCommand("cleanup", "Remove audio-less release folders"),
+        BotCommand("upload", "Upload page and pending imports"),
+        BotCommand("retag", "Refresh all tags"),
+        BotCommand("help", "Quick reference"),
     ]
+    if providers.configured():
+        commands.insert(5, BotCommand("chat", "Soulseek PM forwarding"))
     if providers.sharing_enabled():
         commands.append(BotCommand("sharescan", "Trigger Soulseek share rescan"))
     await app.bot.set_my_commands(commands)
@@ -82,6 +98,10 @@ async def _post_init(app: Application) -> None:
         # Pick up downloads a restart orphaned. Unavailable providers leave
         # the journal untouched, including its resume-attempt counters.
         common._spawn_background(downloads._resume_pending(app))
+    if providers.configured():
+        common._spawn_background(_periodic_orphan_cleanup())
+        if config.SLSKD_CHAT_POLL_SECS > 0:
+            common._spawn_background(soulseek_chat.poll_loop(app.bot))
     # Local-upload intake: watch /data/uploads for dropped zips/folders,
     # then identify/tag/file each one like a normal download, reporting to
     # the owner (first ALLOWED_USERS id).
@@ -126,11 +146,14 @@ def _build_app() -> Application:
     )
     app.add_handler(CommandHandler("start", handlers.cmd_start))
     app.add_handler(CommandHandler("help", handlers.cmd_help))
+    app.add_handler(CommandHandler("status", handlers.cmd_status))
     app.add_handler(CommandHandler("provider", handlers.cmd_provider))
     app.add_handler(CommandHandler("upload", handlers.cmd_upload))
     app.add_handler(CommandHandler("scan", handlers.cmd_scan))
     app.add_handler(CommandHandler("sharescan", handlers.cmd_share_scan))
     app.add_handler(CommandHandler("stats", handlers.cmd_stats))
+    app.add_handler(CommandHandler("cleanup", library_actions.cmd_cleanup))
+    app.add_handler(CommandHandler("chat", soulseek_chat.cmd_chat))
     app.add_handler(CommandHandler("retag", handlers.cmd_retag))
     app.add_handler(CommandHandler("library", handlers.cmd_library))
     app.add_handler(CommandHandler("maintain", handlers.cmd_maintain))
@@ -143,6 +166,9 @@ def _build_app() -> Application:
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.callback, pattern=r"^import:(original|match):[a-f0-9]{12}$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.handle_message))
     app.add_handler(InlineQueryHandler(handle_inline_query))
+    app.add_handler(CallbackQueryHandler(handle_share_callback, pattern=r"^share:"))
+    app.add_handler(CallbackQueryHandler(soulseek_chat.handle_chat_callback, pattern=r"^slskchat:(on|off)$"))
+    app.add_handler(CallbackQueryHandler(library_actions._handle_cleanup_callback, pattern=r"^cleanup:(yes|no):"))
     app.add_handler(CallbackQueryHandler(handlers._handle_lossy_callback, pattern=r"^lossy:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_import_help, pattern=r"^import:help$"))
     app.add_handler(CallbackQueryHandler(handlers._handle_cancel_callback, pattern=r"^cancel:"))

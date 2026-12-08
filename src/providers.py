@@ -98,6 +98,28 @@ def schedule_rescan_shares():
     return 0
 
 
+async def get_conversations(*, include_inactive: bool = False) -> list[dict]:
+    if not configured():
+        return []
+    return await _backend().get_conversations(include_inactive=include_inactive)
+
+
+async def send_private_message(username: str, message: str) -> bool:
+    return await _backend().send_private_message(username, message)
+
+
+async def acknowledge_message(username: str, message_id) -> bool:
+    if not configured():
+        return False
+    return await _backend().acknowledge_message(username, message_id)
+
+
+def search_cooldown_remaining() -> float:
+    if "soulseek" in sys.modules:
+        return sys.modules["soulseek"].search_cooldown_remaining()
+    return 0.0
+
+
 async def close():
     # Importing the optional package during shutdown would break base installs.
     if "soulseek" in sys.modules:
