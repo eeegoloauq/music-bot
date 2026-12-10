@@ -182,40 +182,48 @@ def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, Inli
                 f'Check your provider configuration in the <a href="{common._PROVIDER_GUIDE}">setup guide</a>.'
             )
 
-    rows = [
-        [
-            InlineKeyboardButton("Refresh", callback_data="settings:providers"),
-            InlineKeyboardButton("Back", callback_data="settings:home"),
-        ],
-    ]
-    if info.status.ready and info.sharing_enabled:
-        rows.insert(0, [InlineKeyboardButton("Rescan shares", callback_data="settings:sharescan")])
-    elif not info.status.ready:
-        rows.insert(0, [
+    rows = []
+    if info.status.ready:
+        if providers.configured():
+            rows.append([InlineKeyboardButton("Soulseek PMs", callback_data="settings:chat")])
+        if info.sharing_enabled:
+            rows.append([InlineKeyboardButton("Rescan shares", callback_data="settings:sharescan")])
+    else:
+        rows.append([
             common._import_button(),
             InlineKeyboardButton("Setup docs", url=common._PROVIDER_GUIDE),
         ])
+    rows.append([
+        InlineKeyboardButton("Refresh", callback_data="settings:providers"),
+        InlineKeyboardButton("Back", callback_data="settings:home"),
+    ])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
 def _settings_home_markup() -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
-    rows = [
+    return InlineKeyboardMarkup([
         [b("Providers", callback_data="settings:providers")],
+        [b("Library tools", callback_data="settings:library")],
+        [b("Help", callback_data="settings:help")],
+    ])
+
+
+def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
+    b = InlineKeyboardButton
+    text = (
+        "<b>Library tools</b>\n\n"
+        "<b>Full retag</b> — re-match albums on Deezer, rename folders, rewrite tags.\n"
+        "<b>Update specific fields</b> — update only selected fields (titles, genres, lyrics, art) without moving folders."
+    )
+    markup = InlineKeyboardMarkup([
         [b("Rescan Navidrome", callback_data="settings:scan")],
         [b("Cleanup empty folders", callback_data="settings:cleanup")],
-        [b("Retag library", callback_data="settings:retag")],
-        [b("Update tags / lyrics / art", callback_data="settings:maintain")],
-    ]
-    if providers.configured():
-        rows.append([b("Soulseek PMs", callback_data="settings:chat")])
-    if providers.sharing_enabled():
-        rows.append([b("Rescan Soulseek shares", callback_data="settings:sharescan")])
-    rows.append([
-        b("Refresh", callback_data="settings:home"),
-        b("Help", callback_data="settings:help"),
+        [b("Full retag", callback_data="settings:retag")],
+        [b("Update specific fields", callback_data="settings:maintain")],
+        [b("Back", callback_data="settings:home")],
     ])
-    return InlineKeyboardMarkup(rows)
+    return text, markup
 
 
 @common.authorized
@@ -266,6 +274,15 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
                 text,
                 parse_mode="HTML",
                 disable_web_page_preview=True,
+                reply_markup=markup,
+            )
+        return
+    if action == "library":
+        text, markup = _settings_library_menu()
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                text,
+                parse_mode="HTML",
                 reply_markup=markup,
             )
         return

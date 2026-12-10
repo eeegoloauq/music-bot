@@ -346,9 +346,13 @@ async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
         _upload_events.pop(song_id, None)
 
 
-_HINT_BUTTON_TEXT = "s <query> share audio · del <query> · search"
+_HINT_BUTTON_TEXT = "Inline help"
 _INLINE_AUDIO_WAIT_SECS = 20.0
 PRECACHE_POLL_SECS = 5
+PRECACHE_MIN_TICKS = 2
+
+_precache_seen_song_id: str | None = None
+_precache_seen_ticks: int = 0
 
 
 def _hint_button() -> InlineQueryResultsButton:
@@ -523,8 +527,8 @@ async def _build_lyrics_result(entry: dict) -> InlineQueryResultArticle | None:
         plain = plain[:4000] + "\n..."
     return InlineQueryResultArticle(
         id=str(uuid4()),
-        title=f"Lyrics: {entry['title']}",
-        description=f"{entry['artist']} — {plain[:100]}",
+        title="Lyrics",
+        description=f"{entry['title']} — {plain[:100]}",
         input_message_content=InputTextMessageContent(
             f"{entry['artist']} — {entry['title']}\n\n{plain}",
         ),
@@ -553,8 +557,8 @@ async def _build_share_result(entry: dict) -> InlineQueryResultArticle | None:
 
     return InlineQueryResultArticle(
         id=str(uuid4()),
-        title=f"Share link: {entry['title']}",
-        description=f"{entry['artist']} — {entry.get('album', '')}",
+        title="Navidrome link",
+        description=f"{entry['title']} — {entry['artist']}",
         thumbnail_url=cover_url,
         thumbnail_width=320,
         thumbnail_height=320,
@@ -631,7 +635,6 @@ async def _inline_now_playing_menu(update: Update, context: ContextTypes.DEFAULT
         results,
         cache_time=3,
         is_personal=True,
-        button=_hint_button(),
     )
 
 
@@ -780,8 +783,11 @@ async def _inline_selected_audio(update: Update, context, token: str):
 async def precache_now_playing_once(bot) -> bool:
     """Warm `_file_id_cache` for the currently playing Navidrome track.
 
+    Requires the same track to remain playing for `PRECACHE_MIN_TICKS` consecutive
+    polls before transcoding/uploading so rapid track skips are never cached.
     Returns True if a new file_id was cached on this tick.
     """
+    global _precache_seen_song_id, _precache_seen_ticks
     if not config.ALLOWED_USERS or not config.NAVI_LOGIN or not config.NAVI_PASS:
         return False
     try:
@@ -789,10 +795,21 @@ async def precache_now_playing_once(bot) -> bool:
     except Exception:
         return False
     if not playing:
+        _precache_seen_song_id = None
+        _precache_seen_ticks = 0
         return False
     entry = playing[0]
     song_id = entry.get("songId")
-    if not song_id or song_id in _file_id_cache or song_id in _upload_events:
+    if not song_id:
+        return False
+    if song_id == _precache_seen_song_id:
+        _precache_seen_ticks += 1
+    else:
+        _precache_seen_song_id = song_id
+        _precache_seen_ticks = 1
+    if _precache_seen_ticks < PRECACHE_MIN_TICKS:
+        return False
+    if song_id in _file_id_cache or song_id in _upload_events:
         return False
     now = time.monotonic()
     if song_id in _upload_failed and (now - _upload_failed[song_id]) < _UPLOAD_FAILED_TTL:

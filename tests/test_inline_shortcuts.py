@@ -68,10 +68,11 @@ async def test_empty_query_surfaces_now_playing_actions(monkeypatch):
     results = iq.answer.call_args.args[0]
     assert len(results) == 3
     assert results[0].audio_file_id == "cached-file-id-1"
-    assert results[1].title.startswith("Share link:")
+    assert results[1].title == "Navidrome link"
     assert "https://music.example.com/share/1" in results[1].input_message_content.message_text
-    assert results[2].title.startswith("Lyrics:")
+    assert results[2].title == "Lyrics"
     assert "sucking a lemon" in results[2].input_message_content.message_text
+    assert "button" not in iq.answer.call_args.kwargs
 
 
 async def test_empty_query_shows_hint_when_nothing_playing(monkeypatch):
@@ -103,6 +104,8 @@ async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(mo
     inline._file_id_cache.clear()
     inline._upload_failed.clear()
     inline._upload_events.clear()
+    monkeypatch.setattr(inline, "_precache_seen_song_id", None)
+    monkeypatch.setattr(inline, "_precache_seen_ticks", 0)
 
     entry = {"songId": "s42", "title": "Song", "artist": "Artist", "album": "Album"}
     monkeypatch.setattr(inline.navidrome, "get_now_playing", AsyncMock(return_value=[entry]))
@@ -115,11 +118,16 @@ async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(mo
     ensure = AsyncMock(side_effect=fake_ensure)
     monkeypatch.setattr(inline, "_ensure_cached", ensure)
 
+    # First tick: debounced (protects against rapid track skipping)
+    assert await inline.precache_now_playing_once(object()) is False
+    ensure.assert_not_awaited()
+
+    # Second consecutive tick on same track: caches audio
     assert await inline.precache_now_playing_once(object()) is True
     assert inline._file_id_cache["s42"] == "fid-42"
     ensure.assert_awaited_once()
 
-    # Second tick: already cached -> no-op
+    # Third tick: already cached -> no-op
     assert await inline.precache_now_playing_once(object()) is False
     ensure.assert_awaited_once()
 

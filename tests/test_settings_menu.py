@@ -144,11 +144,18 @@ async def test_cmd_settings_and_status_callback(monkeypatch):
     assert "Settings" in text
     assert "Soulseek" in text
     cbs = [b.callback_data for row in msg.reply_text.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
-    assert "settings:providers" in cbs
-    assert "settings:scan" in cbs
-    assert "settings:cleanup" in cbs
-    assert "settings:retag" in cbs
-    assert "settings:maintain" in cbs
-    assert "settings:chat" in cbs
-    assert "settings:home" in cbs
-    assert "settings:help" in cbs
+    assert cbs == ["settings:providers", "settings:library", "settings:help"]
+
+    # Library tools sub-menu contains maintenance/scan/cleanup actions
+    lib_q = SimpleNamespace(
+        data="settings:library",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(reply_text=AsyncMock()),
+    )
+    await handlers._handle_settings_callback(
+        SimpleNamespace(effective_user=SimpleNamespace(id=1), callback_query=lib_q),
+        None,
+    )
+    lib_cbs = [b.callback_data for row in lib_q.edit_message_text.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
+    assert lib_cbs == ["settings:scan", "settings:cleanup", "settings:retag", "settings:maintain", "settings:home"]
