@@ -163,7 +163,7 @@ def _build_photo_dissolve_canvas(
     hero: Image.Image | None,
     *,
     hero_height_ratio: float = 0.60,
-    fade_band_ratio: float = 0.52,
+    fade_band_ratio: float = 0.62,
     fallback_top: tuple[int, int, int] = (24, 30, 42),
     fallback_bottom: tuple[int, int, int] = (14, 18, 26),
 ) -> Image.Image:
@@ -182,7 +182,7 @@ def _build_photo_dissolve_canvas(
         method=Image.Resampling.LANCZOS,
         centering=(0.5, 0.35),
     ).filter(ImageFilter.GaussianBlur(radius=72)).convert("RGBA")
-    ambient.putalpha(62)
+    ambient.putalpha(82)
     base = Image.alpha_composite(base, ambient)
 
     # Crisp unblurred hero anchored at the bottom
@@ -246,9 +246,57 @@ def _rounded_crop(img: Image.Image | None, size: int, radius: int = 16) -> Image
     return fitted
 
 
+
+
+class _AlphaDraw:
+    """Alpha-compositing text drawer for RGBA canvases (Pillow's Draw(RGBA) overwrites alpha)."""
+
+    def __init__(self, canvas: Image.Image):
+        self._canvas = canvas
+        self._measure = ImageDraw.Draw(canvas)
+
+    def textlength(self, text: str, font=None) -> float:
+        return self._measure.textlength(text, font=font)
+
+    def text(self, xy, text: str, *, font=None, fill=(255, 255, 255, 255), **kwargs) -> None:
+        if not text:
+            return
+        layer = Image.new("RGBA", self._canvas.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).text(xy, text, font=font, fill=fill, **kwargs)
+        self._canvas.alpha_composite(layer)
+
+
+def _paste_with_shadow(
+    canvas: Image.Image,
+    item: Image.Image,
+    xy: tuple[int, int],
+    *,
+    blur: int = 16,
+    offset: tuple[int, int] = (0, 8),
+    opacity: int = 90,
+) -> None:
+    """Composite an RGBA avatar/cover onto ``canvas`` with a soft drop shadow."""
+    alpha = item.getchannel("A")
+    shadow_alpha = alpha.point(lambda a: (a * opacity) // 255)
+    pad = blur * 2
+    sw, sh = item.width + pad * 2, item.height + pad * 2
+    shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    solid = Image.new("RGBA", item.size, (0, 0, 0, 255))
+    solid.putalpha(shadow_alpha)
+    shadow.paste(solid, (pad, pad))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=blur))
+    sx = xy[0] - pad + offset[0]
+    sy = xy[1] - pad + offset[1]
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    layer.paste(shadow, (sx, sy))
+    blended = Image.alpha_composite(canvas, layer)
+    canvas.paste(blended)
+    canvas.alpha_composite(item, xy)
+
+
 def _draw_top_bar(canvas: Image.Image, period_label: str) -> None:
     """Render top-left period label and optional top-right brand."""
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
     f_left = _font(32, weight=600)
     f_right = _font(28, weight=500)
     draw.text((LEFT_PAD, TOP_BAR_Y), period_label, font=f_left, fill=(255, 255, 255, 215))
@@ -400,11 +448,11 @@ def _render_card_1_your_year(
     """Card 1: Your YYYY (solid luminous teal gradient)."""
     canvas = _vertical_gradient(
         WIDTH, HEIGHT,
-        top_rgb=(12, 108, 118),
-        bottom_rgb=(6, 48, 66),
+        top_rgb=(92, 174, 198),
+        bottom_rgb=(32, 92, 114),
     ).convert("RGBA")
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     title_text = (
         f"Your {report.short_year}"
@@ -418,7 +466,7 @@ def _render_card_1_your_year(
     draw.text((LEFT_PAD, y), f"{_fmt_int(report.total_minutes)} min", font=_font(132, 800), fill=(255, 255, 255, 255))
     y += 154
     draw.text((LEFT_PAD, y), f"{_fmt_int(report.total_hours)} hours", font=_font(72, 700), fill=(255, 255, 255, 225))
-    y += 96
+    y += 106
     draw.text((LEFT_PAD, y), f"{report.total_days:g} days", font=_font(46, 500), fill=(255, 255, 255, 185))
 
     # #1 artist with inline circular portrait + artist/album/play counts
@@ -428,7 +476,7 @@ def _render_card_1_your_year(
         draw.text((LEFT_PAD, y), "Top Artist", font=_font(30, 500), fill=(255, 255, 255, 165))
         y += 46
         avatar = _circle_crop(top_artist_img, 112)
-        canvas.alpha_composite(avatar, (LEFT_PAD, y))
+        _paste_with_shadow(canvas, avatar, (LEFT_PAD, y))
         name_x = LEFT_PAD + 138
         max_w = WIDTH - name_x - RIGHT_PAD
         draw.text(
@@ -457,7 +505,7 @@ def _render_card_1_your_year(
         for idx, g in enumerate(report.top_genres[:3]):
             cov_img = genre_covers[idx] if idx < len(genre_covers) else None
             tile = _rounded_crop(cov_img, 76, radius=14)
-            canvas.alpha_composite(tile, (LEFT_PAD, y))
+            _paste_with_shadow(canvas, tile, (LEFT_PAD, y))
             gx = LEFT_PAD + 102
             draw.text(
                 (gx, y + 14),
@@ -477,7 +525,7 @@ def _render_card_2_top_artist(
     """Card 2: Top Artist (artist portrait dissolve)."""
     canvas = _build_photo_dissolve_canvas(hero_img, hero_height_ratio=0.62)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     if not report.top_artists:
         return _to_png_bytes(canvas)
@@ -527,14 +575,14 @@ def _render_card_3_top_artists(
     hero = portraits[0] if portraits else None
     canvas = _build_photo_dissolve_canvas(hero, hero_height_ratio=0.56)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 224), "Top Artists", font=_font(58, 800), fill=(255, 255, 255, 255))
 
     y = 328
     for idx, artist in enumerate(report.top_artists[:5]):
         av = _circle_crop(portraits[idx] if idx < len(portraits) else None, 108)
-        canvas.alpha_composite(av, (LEFT_PAD, y))
+        _paste_with_shadow(canvas, av, (LEFT_PAD, y))
         tx = LEFT_PAD + 136
         max_w = WIDTH - tx - RIGHT_PAD
         draw.text(
@@ -562,7 +610,7 @@ def _render_card_4_monthly(
     """Card 4: Top Artist by Month (compact Jan..Dec vertical list)."""
     canvas = _build_photo_dissolve_canvas(hero_img, hero_height_ratio=0.54)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 220), "Top Artist by Month", font=_font(52, 800), fill=(255, 255, 255, 255))
 
@@ -593,14 +641,14 @@ def _render_card_5_top_albums(
     hero = covers[0] if covers else None
     canvas = _build_photo_dissolve_canvas(hero, hero_height_ratio=0.56)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 224), "Top Albums", font=_font(58, 800), fill=(255, 255, 255, 255))
 
     y = 328
     for idx, alb in enumerate(report.top_albums[:5]):
         tile = _rounded_crop(covers[idx] if idx < len(covers) else None, 108, radius=16)
-        canvas.alpha_composite(tile, (LEFT_PAD, y))
+        _paste_with_shadow(canvas, tile, (LEFT_PAD, y))
         tx = LEFT_PAD + 136
         max_w = WIDTH - tx - RIGHT_PAD
         draw.text(
@@ -628,14 +676,14 @@ def _render_card_6_top_songs(
     hero = covers[0] if covers else None
     canvas = _build_photo_dissolve_canvas(hero, hero_height_ratio=0.56)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 224), "Top Songs", font=_font(58, 800), fill=(255, 255, 255, 255))
 
     y = 328
     for idx, trk in enumerate(report.top_tracks[:5]):
         tile = _rounded_crop(covers[idx] if idx < len(covers) else None, 108, radius=16)
-        canvas.alpha_composite(tile, (LEFT_PAD, y))
+        _paste_with_shadow(canvas, tile, (LEFT_PAD, y))
         tx = LEFT_PAD + 136
         max_w = WIDTH - tx - RIGHT_PAD
         draw.text(
@@ -659,11 +707,11 @@ def _render_card_7_genres_selfhost(report: analytics.ListeningReport) -> bytes:
     """Card 7: Top Genres & Self-Host (deep blue/indigo gradient)."""
     canvas = _vertical_gradient(
         WIDTH, HEIGHT,
-        top_rgb=(20, 32, 86),
-        bottom_rgb=(10, 14, 42),
+        top_rgb=(36, 118, 218),
+        bottom_rgb=(12, 44, 96),
     ).convert("RGBA")
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 226), "Top Genres", font=_font(36, 600), fill=(255, 255, 255, 175))
 
@@ -676,24 +724,28 @@ def _render_card_7_genres_selfhost(report: analytics.ListeningReport) -> bytes:
             draw.text(
                 (LEFT_PAD, y),
                 _truncate_text(draw, genre.name, _font(72, 800), max_w),
-                font=_font(72, 800),
+                font=_font(86, 800),
                 fill=(255, 255, 255, alpha),
             )
-            y += 96
+            y += 106
     else:
         draw.text((LEFT_PAD, y), "Untagged", font=_font(64, 700), fill=(255, 255, 255, 160))
-        y += 96
+        y += 106
 
     # Self-host stats stacked vertically below genres
-    y = max(y + 92, 870)
+    y = max(y + 110, 940)
     gb_str = f"{report.streamed_gb:.1f}" if report.streamed_gb < 100 else f"{report.streamed_gb:.0f}"
-    draw.text((LEFT_PAD, y), f"{gb_str} GB streamed", font=_font(56, 700), fill=(255, 255, 255, 245))
-    y += 88
-    draw.text((LEFT_PAD, y), f"{report.lossless_pct}% Lossless", font=_font(56, 700), fill=(255, 255, 255, 225))
-    y += 88
+    f_gb = _font(92, 800)
+    f_gb_sub = _font(42, 600)
+    gb_text = f"{gb_str} GB"
+    draw.text((LEFT_PAD, y), gb_text, font=f_gb, fill=(255, 255, 255, 255))
+    gb_w = draw.textlength(gb_text, font=f_gb)
+    draw.text((LEFT_PAD + gb_w + 18, y + 40), "streamed", font=f_gb_sub, fill=(255, 255, 255, 190))
+    y += 126
+    draw.text((LEFT_PAD, y), f"{report.lossless_pct}% Lossless", font=_font(46, 700), fill=(255, 255, 255, 225))
+    y += 72
     streak = report.longest_streak_days
-    streak_label = f"{streak}-day listening streak"
-    draw.text((LEFT_PAD, y), streak_label, font=_font(48, 600), fill=(255, 255, 255, 200))
+    draw.text((LEFT_PAD, y), f"{streak}-day listening streak", font=_font(38, 500), fill=(255, 255, 255, 175))
 
     return _to_png_bytes(canvas)
 
@@ -707,7 +759,7 @@ def _render_card_8_summary(
     """Card 8: Summary (artist portrait dissolve + large bold YYYY stamp bottom-left)."""
     canvas = _build_photo_dissolve_canvas(top_artist_img, hero_height_ratio=0.64)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     y = 236
     # Circular Top Artist
@@ -783,7 +835,7 @@ def _render_compact_week(
     """Single compact editorial summary card for Week."""
     canvas = _build_photo_dissolve_canvas(top_artist_img, hero_height_ratio=0.58)
     _draw_top_bar(canvas, report.period_label)
-    draw = ImageDraw.Draw(canvas)
+    draw = _AlphaDraw(canvas)
 
     draw.text((LEFT_PAD, 224), f"{_fmt_int(report.total_minutes)} min", font=_font(118, 800), fill=(255, 255, 255, 255))
     draw.text(

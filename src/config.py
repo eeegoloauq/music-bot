@@ -93,6 +93,7 @@ HYGIENE_INTERVAL_DAYS = int(os.getenv("HYGIENE_INTERVAL_DAYS", "7"))
 NAVIDROME_DB_PATH = os.getenv("NAVIDROME_DB_PATH", "").strip()
 
 # Top-right brand label on Rewind PNG cards (set to "" to omit).
+REWIND_API_TOKEN = os.getenv("REWIND_API_TOKEN", "").strip()
 REWIND_BRAND = os.getenv("REWIND_BRAND", "eeegoloauq/music-bot").strip()
 
 # On-disk cache for Deezer artist portraits used on Rewind cards.

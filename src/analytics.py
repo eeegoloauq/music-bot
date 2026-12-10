@@ -638,3 +638,54 @@ def search_media_files(
     except Exception as exc:
         logger.warning("media_file search failed: %s", exc)
         return []
+
+
+def latest_scrobble_id(db_path: str | None = None) -> int:
+    """Return ``MAX(id)`` from ``scrobbles`` (or 0) for fast cache validation."""
+    with _connect_readonly(db_path) as conn:
+        if not _has_table(conn, "scrobbles"):
+            return 0
+        row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM scrobbles").fetchone()
+        return int(row[0]) if row else 0
+
+
+def report_to_dict(report: ListeningReport) -> dict:
+    """Serialize a ``ListeningReport`` into the versioned Rewind JSON contract."""
+    return {
+        "version": 1,
+        "period": report.period_key,
+        "period_label": report.period_label,
+        "short_year": report.short_year,
+        "summary": {
+            "total_plays": report.total_plays,
+            "total_minutes": report.total_minutes,
+            "total_hours": report.total_hours,
+            "total_days": report.total_days,
+            "unique_artists": report.unique_artists,
+            "unique_albums": report.unique_albums,
+            "unique_tracks": report.unique_tracks,
+            "streamed_gb": round(report.streamed_gb, 2),
+            "lossless_pct": report.lossless_pct,
+            "longest_streak_days": report.longest_streak_days,
+        },
+        "top_artists": [
+            {"name": a.name, "plays": a.plays, "minutes": a.minutes, "hours": round(a.minutes / 60.0, 1)}
+            for a in report.top_artists
+        ],
+        "top_albums": [
+            {"album_id": al.album_id, "title": al.title, "artist": al.artist, "plays": al.plays, "minutes": al.minutes}
+            for al in report.top_albums
+        ],
+        "top_tracks": [
+            {"song_id": t.song_id, "title": t.title, "artist": t.artist, "album": t.album, "plays": t.plays}
+            for t in report.top_tracks
+        ],
+        "top_genres": [
+            {"name": g.name, "plays": g.plays}
+            for g in report.top_genres
+        ],
+        "monthly_top_artists": [
+            {"month": m.month, "month_label": m.month_label, "artist": m.artist, "plays": m.plays}
+            for m in report.monthly_top_artists
+        ],
+    }

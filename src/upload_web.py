@@ -13,6 +13,8 @@ The public page contains only a token field and upload controls. Use HTTPS for
 remote access so the token and audio remain private in transit.
 """
 
+import asyncio
+from datetime import datetime, timezone
 import hmac
 import logging
 import os
@@ -21,6 +23,8 @@ from urllib.parse import unquote
 
 from aiohttp import web
 
+import analytics
+import config
 from config import UPLOAD_DIR, UPLOAD_HTTP_TOKEN, UPLOAD_MAX_TOTAL_BYTES
 from uploads import AUDIO_EXTS
 
@@ -162,6 +166,50 @@ async def _upload(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "name": os.path.basename(dest)})
 
 
+
+_rewind_cache: dict[tuple[str, int], dict] = {}
+_REWIND_CACHE_MAX = 32
+
+
+def _normalize_rewind_period(raw: str | None) -> str:
+    p = (raw or "").strip().lower()
+    if not p:
+        return f"year:{datetime.now(timezone.utc).year}"
+    if p in {"week", "month", "all"}:
+        return p
+    if p.isdigit() and len(p) == 4:
+        return f"year:{p}"
+    if p.startswith("year:") and p[5:].isdigit() and len(p[5:]) == 4:
+        return p
+    raise web.HTTPBadRequest(text="invalid period (use week, month, all, or YYYY)")
+
+
+async def _api_rewind_years(_request: web.Request) -> web.Response:
+    if not analytics.is_configured():
+        raise web.HTTPServiceUnavailable(text="navidrome analytics database not configured")
+    years = await asyncio.to_thread(analytics.available_years)
+    return web.json_response(
+        {"version": 1, "years": years},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+async def _api_rewind(request: web.Request) -> web.Response:
+    if not analytics.is_configured():
+        raise web.HTTPServiceUnavailable(text="navidrome analytics database not configured")
+    period_key = _normalize_rewind_period(request.query.get("period"))
+    latest_id = await asyncio.to_thread(analytics.latest_scrobble_id)
+    cache_key = (period_key, latest_id)
+    payload = _rewind_cache.get(cache_key)
+    if payload is None:
+        report = await asyncio.to_thread(analytics.build_report, period_key)
+        payload = analytics.report_to_dict(report)
+        if len(_rewind_cache) >= _REWIND_CACHE_MAX:
+            _rewind_cache.clear()
+        _rewind_cache[cache_key] = payload
+    return web.json_response(payload, headers={"Cache-Control": "no-store"})
+
+
 def make_app() -> web.Application:
     if not UPLOAD_HTTP_TOKEN.strip():
         raise ValueError("UPLOAD_HTTP_TOKEN is required when the upload page is enabled")
@@ -174,8 +222,12 @@ def make_app() -> web.Application:
         if request.path == "/" and request.method in {"GET", "HEAD"}:
             return await handler(request)
         scheme, _, supplied = request.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not hmac.compare_digest(
-                supplied.encode("utf-8", errors="surrogateescape"), expected_token):
+        supplied_bytes = supplied.encode("utf-8", errors="surrogateescape")
+        rewind_tok = (config.REWIND_API_TOKEN or "").strip().encode("utf-8")
+        allowed = [expected_token]
+        if request.path.startswith("/api/rewind") and rewind_tok:
+            allowed.append(rewind_tok)
+        if scheme.lower() != "bearer" or not any(hmac.compare_digest(supplied_bytes, t) for t in allowed):
             raise web.HTTPUnauthorized(
                 text="valid upload token required",
                 headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
@@ -188,7 +240,12 @@ def make_app() -> web.Application:
         client_max_size=UPLOAD_MAX_TOTAL_BYTES + (1 << 20),
         middlewares=[authenticate],
     )
-    app.add_routes([web.get("/", _index), web.post("/upload", _upload)])
+    app.add_routes([
+        web.get("/", _index),
+        web.post("/upload", _upload),
+        web.get("/api/rewind", _api_rewind),
+        web.get("/api/rewind/years", _api_rewind_years),
+    ])
     return app
 
 
