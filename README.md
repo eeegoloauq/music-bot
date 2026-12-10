@@ -1,20 +1,21 @@
 # Music Bot
 
-A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music library.
+A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music library. Pairs with [Legato](https://github.com/eeegoloauq/legato).
 
 [![Release](https://img.shields.io/github/v/release/eeegoloauq/music-bot?label=release)](https://github.com/eeegoloauq/music-bot/releases/latest)
-[![Tests](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/eeegoloauq/music-bot/tests.yml?branch=main&label=tests)](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![Rewind 2026 cards](docs/assets/rewind-showcase.png)
 
-- **Listening stats & Rewind cards** — read-only `navidrome.db` reports (`/stats`), 9:16 Pillow Rewind PNG cards, 1-tap `Rewind YYYY` Navidrome playlists, and a read-only `/api/rewind` JSON endpoint.
-- **Inline sharing** — send playing tracks as audio, lyrics, or Navidrome links from any chat.
-- **Release Radar, Discover & Wishlist** — weekly Deezer release digests (`/releases`), related-artist discovery (`/discover`), and background retry wishlist (`/wishlist`).
-- **Library hygiene & safe retagging** — dry-run audit (`/hygiene`), scoped field updates (`/maintain`), full retag (`/retag`) with undo snapshots, and catalog backup/import (JSON/CSV/M3U).
-- **Local uploads & optional downloads** — browser drop page, watched folder intake, optional Soulseek via [slskd](docs/providers/soulseek.md), and optional BYOK OpenAI-compatible assistant (`/ask`).
+- Share playing tracks, lyrics, and Navidrome links inline.
+- Generate 9:16 Rewind cards, listening reports, and yearly playlists from `navidrome.db`.
+- Track new releases, discover related artists, and retry misses via wishlist.
+- Audit library hygiene, update tags/artwork/lyrics with undo, and back up catalogs.
+- Import ZIPs and audio via browser upload or watched folder.
+- Optional Soulseek downloads via [slskd](docs/providers/soulseek.md) and BYOK AI assistant.
 
-[Full feature & command reference →](docs/usage.md)
+[Full feature & command reference ->](docs/usage.md)
 
 ## Setup
 
@@ -36,13 +37,9 @@ Enable inline mode in [BotFather](https://t.me/BotFather), then type `@yourbot` 
 | `audio name` | Search library & send audio |
 | `del name` | Delete track or album |
 
-Main menu commands: `/library`, `/releases`, `/stats`, `/upload`, `/settings` (plus `/discover`, `/wishlist`, `/hygiene`, `/ask`, `/backup`).
+Main commands: `/library`, `/releases`, `/stats`, `/upload`, `/settings` (plus `/discover`, `/wishlist`, `/hygiene`, `/ask`, `/backup`).
 
 [Usage & specs](docs/usage.md) · [Providers](docs/providers) · [Configuration](.env.example) · [Roadmap](ROADMAP.md)
-
-## Companion Player — [Legato](https://github.com/eeegoloauq/legato)
-
-Built to pair with **[Legato](https://github.com/eeegoloauq/legato)**, a fast native Qt/QML desktop client for Navidrome. Playlists created by Music Bot (`Rewind YYYY`, AI vibe playlists) appear natively in Legato, and `/api/rewind` exposes the same listening analytics for future Replay views.
 
 ## Development
 
