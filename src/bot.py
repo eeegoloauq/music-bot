@@ -90,11 +90,11 @@ async def _periodic_orphan_cleanup() -> None:
 
 async def _post_init(app: Application) -> None:
     commands = [
-        BotCommand("library", "Browse and edit albums"),
-        BotCommand("releases", "New releases"),
+        BotCommand("tools", "Library tools: discover, hygiene, retag, backup"),
         BotCommand("stats", "Listening stats & Rewind"),
-        BotCommand("upload", "Upload page and pending imports"),
-        BotCommand("settings", "Status, providers and tools"),
+        BotCommand("releases", "New releases from your artists"),
+        BotCommand("settings", "Providers and status"),
+        BotCommand("help", "Commands and inline guide"),
     ]
     await app.bot.set_my_commands(commands)
     if llm.is_configured():
@@ -180,6 +180,7 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("backup", backup.cmd_backup))
     app.add_handler(CommandHandler("library", handlers.cmd_library))
     app.add_handler(CommandHandler("releases", handlers.cmd_releases))
+    app.add_handler(CommandHandler("tools", handlers.cmd_tools))
     app.add_handler(CommandHandler("settings", handlers.cmd_settings))
     app.add_handler(CommandHandler("maintain", handlers.cmd_maintain))
     app.add_handler(CommandHandler("wishlist", wishlist.cmd_wishlist))

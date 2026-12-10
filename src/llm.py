@@ -126,7 +126,8 @@ _SYSTEM_PROMPT = (
     "requested vibe using your music knowledge, call search_library for those artists (you can "
     "emit multiple search_library calls in parallel), and then call propose_playlist with valid "
     "song_ids — never invent song_ids. "
-    "Keep replies brief, clear, and well-structured for Telegram."
+    "Keep replies brief and plain text (no **bold** markdown or fake links - Telegram "
+    "automatically attaches the Confirm button below your message when you call propose_playlist)."
 )
 
 _TOOLS = [

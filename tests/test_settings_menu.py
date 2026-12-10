@@ -23,7 +23,7 @@ async def test_post_init_registers_five_top_level_commands(monkeypatch):
     await bot._post_init(app)
 
     cmds = [c.command for c in fake_bot.set_my_commands.call_args.args[0]]
-    assert cmds == ["library", "releases", "stats", "upload", "settings"]
+    assert cmds == ["tools", "stats", "releases", "settings", "help"]
 
 
 def test_build_app_keeps_legacy_commands_as_hidden_shortcuts(monkeypatch):
@@ -192,3 +192,17 @@ async def test_settings_wishlist_and_providers_footer_back_buttons(monkeypatch, 
     (music / "screenshots" / "shot.png").write_bytes(b"PNG")
     found = library_actions.find_audioless_releases(str(music))
     assert found == [str(music / "Taylor Swift")]
+
+
+async def test_authorized_decorator_forwards_kwargs(monkeypatch):
+    from flows import common
+
+    monkeypatch.setattr(config, "ALLOWED_USERS", [1])
+    seen = {}
+
+    @common.authorized
+    async def sample(update, context, *, back_cb=None):
+        seen["back_cb"] = back_cb
+
+    await sample(SimpleNamespace(effective_user=SimpleNamespace(id=1)), None, back_cb="settings:library")
+    assert seen["back_cb"] == "settings:library"

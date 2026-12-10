@@ -125,3 +125,7 @@ Original imports preserve content bytes; filesystem metadata follows the library
   so slow commands (`/releases`, `/hygiene`, `/stats` Rewind rendering, `/recommend`, `/backup`,
   LLM calls) never stall other commands, `/cancel`, or inline queries. Run blocking CPU/disk work
   in `asyncio.to_thread(...)` or background tasks (`common._spawn_background`).
+- **Immediate button feedback & progress**: every inline button press or slow command must
+  immediately show a status/progress message (via `edit_message_text` or `reply_text`) and update
+  it with progress, result, or error. Never leave a button silent, and ensure decorators like
+  `@common.authorized` always forward `*args, **kwargs`.
