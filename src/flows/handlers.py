@@ -88,7 +88,7 @@ def _inline_shortcuts() -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
     return InlineKeyboardMarkup([
         [b("Search", switch_inline_query_current_chat=""),
-         b("Share audio", switch_inline_query_current_chat="s "),
+         b("Share audio", switch_inline_query=""),
          b("Delete", switch_inline_query_current_chat="del ")],
     ])
 

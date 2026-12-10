@@ -39,7 +39,7 @@ def test_inline_shortcuts_stay_compact():
     rows = handlers._inline_shortcuts().inline_keyboard
     assert len(rows) == 1
     assert len(_buttons()) == 3
-    assert [b.switch_inline_query_current_chat for b in _buttons()] == ["", "s ", "del "]
+    assert [(b.switch_inline_query_current_chat, b.switch_inline_query) for b in _buttons()] == [("", None), (None, ""), ("del ", None)]
 
 
 async def test_empty_query_surfaces_now_playing_actions(monkeypatch):
