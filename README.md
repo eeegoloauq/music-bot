@@ -29,15 +29,12 @@ Enable inline mode in [BotFather](https://t.me/BotFather), then type `@yourbot` 
 
 | Query | Action |
 |---|---|
-| *(empty)* | Playing track as audio, share link & lyrics |
-| `np` | Playing track as audio |
-| `s` | Share link for playing track |
-| `l` | Lyrics for playing track |
-| `lib name` | Search library & share on tap |
-| `audio name` | Search library & send audio |
-| `del name` | Delete track or album |
+| *(empty)* | Now playing (audio, share link, lyrics) |
+| `s <query>` | Share audio or link from library |
+| `del <query>` | Delete track or album |
+| `<query>` | Search Deezer to download |
 
-Main commands: `/library`, `/releases`, `/stats`, `/upload`, `/settings` (plus `/discover`, `/wishlist`, `/hygiene`, `/ask`, `/backup`).
+Main commands: `/library`, `/releases`, `/stats`, `/upload`, `/settings`.
 
 [Usage & specs](docs/usage.md) · [Providers](docs/providers) · [Configuration](.env.example) · [Roadmap](ROADMAP.md)
 
