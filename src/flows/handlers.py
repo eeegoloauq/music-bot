@@ -222,6 +222,7 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
         [b("Full retag", callback_data="settings:retag")],
         [b("Update specific fields", callback_data="settings:maintain")],
         [b("Export backup", callback_data="settings:backup")],
+        [b("Import / Restore", callback_data="settings:import")],
         [b("Back", callback_data="settings:home")],
     ])
     return text, markup
@@ -328,6 +329,19 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
         return
     if action == "backup":
         await backup.cmd_backup(update, context)
+        return
+    if action == "import":
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                "<b>Import / Restore</b>\n\n"
+                "Send a <code>library.json</code>, <code>.csv</code> (Exportify / Soundiiz / TuneMyMusic), "
+                "or <code>.m3u</code> / <code>.m3u8</code> file directly in this chat.\n\n"
+                "The bot will deduplicate it against your library and show a preview before queuing anything.",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("Back", callback_data="settings:library"),
+                ]]),
+            )
         return
     if action == "chat":
         await soulseek_chat.cmd_chat(update, context)
