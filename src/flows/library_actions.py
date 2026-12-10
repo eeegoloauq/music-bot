@@ -247,15 +247,30 @@ async def _delete_track(full_path: str) -> str:
     return f"Deleted: {label}\n{scan_note}"
 
 
-async def cmd_cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_cleanup(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    *,
+    back_cb: str | None = None,
+):
     """Preview release folders without audio and ask for confirmation before removing them."""
     user_id = update.effective_user.id if update.effective_user else None
     if user_id not in config.ALLOWED_USERS:
         return
     folders = await asyncio.to_thread(find_audioless_releases, config.MUSIC_DIR)
+    query = getattr(update, "callback_query", None)
     msg = getattr(update, "effective_message", None) or update.message
     if not folders:
-        await msg.reply_text("No audio-less release folders found.")
+        if query and back_cb:
+            with contextlib.suppress(TelegramError):
+                await query.edit_message_text(
+                    "No audio-less release folders found.",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("Back", callback_data=back_cb),
+                    ]]),
+                )
+        else:
+            await msg.reply_text("No audio-less release folders found.")
         return
 
     rels = [os.path.relpath(p, config.MUSIC_DIR) for p in folders]
@@ -264,13 +279,18 @@ async def cmd_cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     shown = "\n".join(f"• {r}" for r in rels[:20])
     more = f"\n+{len(rels) - 20} more" if len(rels) > 20 else ""
-    await msg.reply_text(
-        f"Audio-less release folders ({len(rels)}):\n{shown}{more}",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton(f"🗑 Delete {len(rels)}", callback_data=f"cleanup:yes:{cid}"),
-            InlineKeyboardButton("✖ Cancel", callback_data=f"cleanup:no:{cid}"),
-        ]]),
-    )
+    rows = [[
+        InlineKeyboardButton(f"Delete {len(rels)}", callback_data=f"cleanup:yes:{cid}"),
+        InlineKeyboardButton("Cancel", callback_data=f"cleanup:no:{cid}"),
+    ]]
+    if back_cb:
+        rows.append([InlineKeyboardButton("Back", callback_data=back_cb)])
+    text = f"Audio-less release folders ({len(rels)}):\n{shown}{more}"
+    if query and back_cb:
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows))
+    else:
+        await msg.reply_text(text, reply_markup=InlineKeyboardMarkup(rows))
 
 
 async def _handle_cleanup_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):

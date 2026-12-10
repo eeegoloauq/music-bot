@@ -218,20 +218,37 @@ def _maintenance_picker(selection: dict):
         text = f"{'✓' if mode else '○'} {name.title()}{suffix}"
         buttons.append(InlineKeyboardButton(text, callback_data=f"maintain:{name}:{token}"))
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-    rows.append([InlineKeyboardButton("Preview", callback_data=f"maintain:preview:{token}"),
-                 InlineKeyboardButton("Close", callback_data=f"maintain:close:{token}")])
+    back_cb = selection.get("back_cb")
+    if back_cb:
+        rows.append([InlineKeyboardButton("Back", callback_data=back_cb),
+                     InlineKeyboardButton("Preview", callback_data=f"maintain:preview:{token}")])
+    else:
+        rows.append([InlineKeyboardButton("Preview", callback_data=f"maintain:preview:{token}"),
+                     InlineKeyboardButton("Close", callback_data=f"maintain:close:{token}")])
     return InlineKeyboardMarkup(rows)
 
 
-async def _show_maintenance_picker(update: Update, context, folder: str | None = None):
+async def _show_maintenance_picker(
+    update: Update,
+    context,
+    folder: str | None = None,
+    *,
+    back_cb: str | None = None,
+):
     selection = {"token": uuid.uuid4().hex[:12], "chat": update.effective_chat.id,
                  "owner": update.effective_user.id,
-                 "folder": folder, "fields": {}, "expires": time.monotonic() + _RETAG_SESSION_TTL}
+                 "folder": folder, "fields": {}, "back_cb": back_cb,
+                 "expires": time.monotonic() + _RETAG_SESSION_TTL}
     context.user_data["maintenance_selection"] = selection
     scope = os.path.basename(folder) if folder else "Entire library"
-    await update.effective_message.reply_text(
-        f"Edit fields · {scope}",
-        reply_markup=_maintenance_picker(selection))
+    text = f"Edit fields · {scope}"
+    markup = _maintenance_picker(selection)
+    query = getattr(update, "callback_query", None)
+    if query and back_cb:
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(text, reply_markup=markup)
+    else:
+        await update.effective_message.reply_text(text, reply_markup=markup)
 
 
 @common.authorized

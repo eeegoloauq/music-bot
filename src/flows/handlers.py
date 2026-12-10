@@ -237,6 +237,8 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
          b("Update fields", callback_data="settings:maintain")],
         [b("Hygiene audit", callback_data="settings:hygiene"),
          b("Wishlist", callback_data="settings:wishlist")],
+        [b("Discover", callback_data="settings:discover"),
+         b("Stats & Rewind", callback_data="settings:stats")],
         [b("Export backup", callback_data="settings:backup"),
          b("Import / Restore", callback_data="settings:import")],
         [b("Back", callback_data="settings:home")],
@@ -327,13 +329,13 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
         await query.message.reply_text(note)
         return
     if action == "cleanup":
-        await library_actions.cmd_cleanup(update, context)
+        await library_actions.cmd_cleanup(update, context, back_cb="settings:library")
         return
     if action == "retag":
         await retag._retag_command(update, [])
         return
     if action == "maintain":
-        await retag._show_maintenance_picker(update, context)
+        await retag._show_maintenance_picker(update, context, back_cb="settings:library")
         return
     if action == "hygiene":
         await hygiene_flow.cmd_hygiene(update, context, back_cb="settings:library")

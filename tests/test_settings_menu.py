@@ -158,7 +158,7 @@ async def test_cmd_settings_and_status_callback(monkeypatch):
         None,
     )
     lib_cbs = [b.callback_data for row in lib_q.edit_message_text.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
-    assert lib_cbs == ["settings:scan", "settings:cleanup", "settings:retag", "settings:maintain", "settings:hygiene", "settings:wishlist", "settings:backup", "settings:import", "settings:home"]
+    assert lib_cbs == ["settings:scan", "settings:cleanup", "settings:retag", "settings:maintain", "settings:hygiene", "settings:wishlist", "settings:discover", "settings:stats", "settings:backup", "settings:import", "settings:home"]
 
 
 async def test_settings_wishlist_and_providers_footer_back_buttons(monkeypatch, tmp_path):
