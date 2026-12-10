@@ -45,6 +45,32 @@ _ARTWORK_NAMES = frozenset({
     "front.jpg", "front.jpeg", "front.png",
 })
 
+# Only known album sidecars (not playlists or arbitrary user files) are safe to
+# remove along with an audioless release folder.
+_SAFE_ORPHAN_LEFTOVER_EXTS = frozenset({
+    ".jpg", ".jpeg", ".png", ".webp", ".lrc", ".txt", ".nfo", ".cue", ".log",
+    ".db", ".ini", ".url",
+})
+
+
+def _is_safe_orphan_dir(folder: str, root_dir: str) -> bool:
+    """Return True only when folder has no audio, no files sitting directly
+    in a top-level MUSIC_DIR folder (e.g. _Playlists or screenshots),
+    and no non-sidecar files anywhere inside."""
+    if list_audio_files(folder):
+        return False
+    root = os.path.realpath(root_dir)
+    for cur, _dirs, files in os.walk(folder):
+        if not files:
+            continue
+        rel = os.path.relpath(os.path.realpath(cur), root)
+        if os.sep not in rel:
+            return False
+        for name in files:
+            if os.path.splitext(name)[1].lower() not in _SAFE_ORPHAN_LEFTOVER_EXTS:
+                return False
+    return True
+
 _FEAT_SEP_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.+$", re.IGNORECASE)
 _SLASH_SEP_RE = re.compile(r"\s+/\s+")
 _MESSY_SEMI_RE = re.compile(r"(?:\s+;\s*|;(?!\s))")
@@ -252,13 +278,15 @@ def scan_library_hygiene(
             artist=canonical,
         ))
 
-    # 4. Empty / orphan directories (report top-most audioless directories only).
+    # 4. Empty / orphan directories (report top-most safe audioless directories only).
     orphan_roots: list[str] = []
     for d in sorted(all_dirs):
         if d in dirs_with_audio:
             continue
         # Skip if an ancestor is already in orphan_roots.
         if any(os.path.commonpath([parent, d]) == parent for parent in orphan_roots):
+            continue
+        if not _is_safe_orphan_dir(d, root_dir):
             continue
         orphan_roots.append(d)
 
@@ -419,9 +447,9 @@ def _apply_orphan_removal(issue: HygieneIssue, *, music_dir: str) -> HygieneFixR
     for folder in issue.folders:
         if not _safe_under_music_dir(folder, music_dir) or not os.path.isdir(folder):
             continue
-        # Re-verify right before deletion: never delete a folder with audio files.
-        if list_audio_files(folder):
-            failed.append((folder, "folder now contains audio files"))
+        # Re-verify right before deletion: never delete audio or non-sidecar user files.
+        if not _is_safe_orphan_dir(folder, music_dir):
+            failed.append((folder, "folder contains audio or non-sidecar files"))
             continue
         try:
             shutil.rmtree(folder)

@@ -201,3 +201,41 @@ async def test_hygiene_flow_ignore_whitelist_and_fix_callback(monkeypatch, tmp_p
     bot.send_message.reset_mock()
     assert await hygiene_flow.run_weekly_audit_notification(bot, 1001) == 0
     bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_orphan_dir_skips_playlists_and_top_level_user_files(monkeypatch, tmp_path):
+    music = _setup_env(monkeypatch, tmp_path)
+
+    # Top-level non-music folders with user files must never be flagged.
+    playlists = music / "_Playlists"
+    playlists.mkdir()
+    (playlists / "chill.m3u").write_text("#EXTM3U\n")
+
+    shots = music / "screenshots"
+    shots.mkdir()
+    (shots / "IMG_4336.PNG").write_bytes(b"\x89PNG")
+
+    # Nested folder with a playlist or unknown user file must also be skipped.
+    nested_pl = music / "Some Artist" / "PlaylistDir"
+    nested_pl.mkdir(parents=True)
+    (nested_pl / "mix.m3u").write_text("#EXTM3U\n")
+
+    nested_zip = music / "Some Artist" / "Archive"
+    nested_zip.mkdir(parents=True)
+    (nested_zip / "backup.zip").write_bytes(b"PK")
+
+    # Truly empty top-level folder IS safe to flag.
+    empty_top = music / "2hollis"
+    empty_top.mkdir()
+
+    issues = hygiene.scan_library_hygiene()
+    orphan_keys = {i.key for i in issues if i.kind == "orphan_dir"}
+    assert orphan_keys == {"orphan_dir:2hollis"}
+
+    # Defense in depth: if a user file appears before Fix runs, deletion is refused.
+    (empty_top / "keep.png").write_bytes(b"\x89PNG")
+    issue = next(i for i in issues if i.key == "orphan_dir:2hollis")
+    res = await hygiene.apply_fix(issue, owner=1001, chat=1001)
+    assert res.ok is False
+    assert empty_top.is_dir()
