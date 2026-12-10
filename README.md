@@ -8,12 +8,12 @@ A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music l
 
 ![Rewind 2026 cards](docs/assets/rewind-showcase.png)
 
-- Share playing tracks, lyrics, and Navidrome links inline.
-- Generate 9:16 Rewind cards, listening reports, and yearly playlists from `navidrome.db`.
-- Track new releases, discover related artists, and retry misses via wishlist.
-- Audit library hygiene, update tags/artwork/lyrics with undo, and back up catalogs.
-- Import ZIPs and audio via browser upload or watched folder.
-- Optional Soulseek downloads via [slskd](docs/providers/soulseek.md) and BYOK AI assistant.
+- Share playing tracks, lyrics, and Navidrome links from any chat.
+- Listening stats, Rewind cards, and yearly playlists.
+- Release radar, artist discovery, and retry wishlist.
+- Library cleanup, safe tag/cover/lyrics updates with undo, and catalog backups.
+- Import music via browser upload, watched folder, or [Soulseek](docs/providers/soulseek.md).
+- Optional AI assistant for library Q&A and mood playlists.
 
 [Full feature & command reference ->](docs/usage.md)
 
