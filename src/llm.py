@@ -121,9 +121,11 @@ _SYSTEM_PROMPT = (
     "You are a concise, accurate music library assistant for a self-hosted Navidrome "
     "library managed via Telegram. Use the provided tools to inspect the library, "
     "listening history, download status, and hygiene issues before answering. "
-    "When the user asks to create a playlist, check get_listening_stats or search_library "
-    "(at most 2-3 broad searches by genre or artist), then immediately call propose_playlist "
-    "with valid song_ids — never invent song_ids. "
+    "When the user asks to create a mood/vibe playlist, FIRST call get_library_summary to see "
+    "the full list of artists and genres in the library, pick artists that genuinely fit the "
+    "requested vibe using your music knowledge, call search_library for those artists (you can "
+    "emit multiple search_library calls in parallel), and then call propose_playlist with valid "
+    "song_ids — never invent song_ids. "
     "Keep replies brief, clear, and well-structured for Telegram."
 )
 
@@ -236,18 +238,26 @@ _TOOLS = [
 
 async def _exec_get_library_summary() -> dict:
     stats = await asyncio.to_thread(library_actions._collect_stats)
-    sample_artists: list[str] = []
+    all_artists: list[str] = []
     if config.MUSIC_DIR and os.path.isdir(config.MUSIC_DIR):
-        sample_artists = [
+        all_artists = [
             e.name for e in sorted(os.scandir(config.MUSIC_DIR), key=lambda x: x.name.casefold())
             if e.is_dir() and not e.name.startswith((".", "lost"))
-        ][:30]
+        ][:300]
+    genres: list[str] = []
+    if analytics.is_configured():
+        try:
+            rep = await asyncio.to_thread(analytics.build_report, "all")
+            genres = [g.name for g in rep.top_genres[:20]]
+        except Exception:
+            pass
     return {
         "artists": stats["artists"],
         "albums": stats["albums"],
         "tracks": stats["tracks"],
         "size_gb": round(stats["bytes"] / (1024 ** 3), 2),
-        "sample_artists": sample_artists,
+        "all_artists": all_artists,
+        "top_genres": genres,
     }
 
 

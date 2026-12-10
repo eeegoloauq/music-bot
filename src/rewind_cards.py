@@ -313,7 +313,7 @@ def _draw_top_bar(canvas: Image.Image, period_label: str) -> None:
 
 def _to_png_bytes(canvas: Image.Image) -> bytes:
     buf = io.BytesIO()
-    canvas.convert("RGB").save(buf, format="PNG", optimize=True)
+    canvas.convert("RGB").save(buf, format="PNG", compress_level=3)
     return buf.getvalue()
 
 
@@ -885,6 +885,16 @@ def _render_compact_week(
 
 # --- Public entry point -----------------------------------------------------
 
+_CARDS_CACHE: dict[tuple, list[tuple[str, bytes]]] = {}
+_CARDS_CACHE_MAX = 8
+
+
+def _cache_put(key: tuple, value: list[tuple[str, bytes]]) -> None:
+    if len(_CARDS_CACHE) >= _CARDS_CACHE_MAX:
+        _CARDS_CACHE.pop(next(iter(_CARDS_CACHE)))
+    _CARDS_CACHE[key] = value
+
+
 async def render_rewind_cards(
     report: analytics.ListeningReport,
     *,
@@ -897,6 +907,16 @@ async def render_rewind_cards(
     - ``month``: 3 cards (Summary, Top Artists, Top Songs)
     - ``year:*`` / ``all``: full 8-card editorial album
     """
+    cache_key = (
+        report.period_key,
+        report.total_plays,
+        int(report.total_duration_secs),
+        config.REWIND_BRAND,
+        allow_network,
+    )
+    cached = _CARDS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     assets = _AssetResolver(allow_network=allow_network)
 
     # Pre-fetch needed portraits and covers concurrently
@@ -925,7 +945,9 @@ async def render_rewind_cards(
         png = await asyncio.to_thread(
             _render_compact_week, report, top_artist_img, top_album_img, top_song_img
         )
-        return [("rewind-week.png", png)]
+        res = [("rewind-week.png", png)]
+        _cache_put(cache_key, res)
+        return res
 
     if report.period_key == "month":
         c1, c2, c3 = await asyncio.gather(
@@ -933,11 +955,13 @@ async def render_rewind_cards(
             asyncio.to_thread(_render_card_3_top_artists, report, list(artist_portraits)),
             asyncio.to_thread(_render_card_6_top_songs, report, list(track_covers)),
         )
-        return [
+        res = [
             ("rewind-month-1-summary.png", c1),
             ("rewind-month-2-artists.png", c2),
             ("rewind-month-3-songs.png", c3),
         ]
+        _cache_put(cache_key, res)
+        return res
 
     # Year / All Time: full 8-card editorial album
     genre_covers = await asyncio.gather(*(
@@ -956,16 +980,28 @@ async def render_rewind_cards(
         for m, im in zip(report.monthly_top_artists[:12], m_imgs):
             month_portraits[m.month] = im
 
-    def _render_all_8() -> list[tuple[str, bytes]]:
-        return [
-            ("rewind-01-year.png", _render_card_1_your_year(report, top_artist_img, list(genre_covers))),
-            ("rewind-02-top-artist.png", _render_card_2_top_artist(report, top_artist_img)),
-            ("rewind-03-top-artists.png", _render_card_3_top_artists(report, list(artist_portraits))),
-            ("rewind-04-monthly.png", _render_card_4_monthly(report, top_artist_img, month_portraits)),
-            ("rewind-05-top-albums.png", _render_card_5_top_albums(report, list(album_covers))),
-            ("rewind-06-top-songs.png", _render_card_6_top_songs(report, list(track_covers))),
-            ("rewind-07-genres.png", _render_card_7_genres_selfhost(report)),
-            ("rewind-08-summary.png", _render_card_8_summary(report, top_artist_img, top_album_img, top_song_img)),
-        ]
-
-    return await asyncio.to_thread(_render_all_8)
+    # Pillow releases the GIL during C-level blur/resize/PNG compression, so
+    # rendering all 8 cards concurrently utilizes all CPU cores.
+    pngs = await asyncio.gather(
+        asyncio.to_thread(_render_card_1_your_year, report, top_artist_img, list(genre_covers)),
+        asyncio.to_thread(_render_card_2_top_artist, report, top_artist_img),
+        asyncio.to_thread(_render_card_3_top_artists, report, list(artist_portraits)),
+        asyncio.to_thread(_render_card_4_monthly, report, top_artist_img, month_portraits),
+        asyncio.to_thread(_render_card_5_top_albums, report, list(album_covers)),
+        asyncio.to_thread(_render_card_6_top_songs, report, list(track_covers)),
+        asyncio.to_thread(_render_card_7_genres_selfhost, report),
+        asyncio.to_thread(_render_card_8_summary, report, top_artist_img, top_album_img, top_song_img),
+    )
+    names = (
+        "rewind-01-year.png",
+        "rewind-02-top-artist.png",
+        "rewind-03-top-artists.png",
+        "rewind-04-monthly.png",
+        "rewind-05-top-albums.png",
+        "rewind-06-top-songs.png",
+        "rewind-07-genres.png",
+        "rewind-08-summary.png",
+    )
+    result = list(zip(names, pngs))
+    _cache_put(cache_key, result)
+    return result

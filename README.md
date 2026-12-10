@@ -13,7 +13,7 @@ A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music l
 - Release radar, artist discovery, and retry wishlist.
 - Library cleanup, safe tag/cover/lyrics updates with undo, and catalog backups.
 - Import music via browser upload, watched folder, or [Soulseek](docs/providers/soulseek.md).
-- Optional AI assistant for library Q&A and mood playlists.
+- Optional LLM assistant for playlists and library Q&A.
 
 [Full feature & command reference ->](docs/usage.md)
 
