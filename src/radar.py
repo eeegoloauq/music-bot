@@ -181,13 +181,15 @@ async def sync_artist_bindings(
     scan: LibraryScan,
     *,
     retry_unverified: bool = False,
+    on_progress=None,
 ) -> int:
     """Bind newly discovered library artists one-time to verified Deezer IDs.
 
     Returns the count of newly verified bindings.
     """
     newly_bound = 0
-    for key, (display_name, album_ids) in scan.artists.items():
+    total = len(scan.artists)
+    for idx, (key, (display_name, album_ids)) in enumerate(scan.artists.items(), start=1):
         existing = store.get_radar_artist(key)
         if existing:
             if existing["verified"] and existing["deezer_artist_id"]:
@@ -203,6 +205,8 @@ async def sync_artist_bindings(
         )
         if verified and dz_id:
             newly_bound += 1
+        if on_progress is not None:
+            await on_progress("bind", idx, total)
     return newly_bound
 
 
@@ -212,11 +216,14 @@ async def check_new_releases(
     lookback_days: int | None = None,
     today: date | None = None,
     retry_unverified: bool = False,
+    on_progress=None,
 ) -> RadarCheckResult:
     """Sync library artists and poll Deezer for recent releases."""
     scan = await asyncio.to_thread(discover_library_artists, music_dir)
     result = RadarCheckResult(artists_discovered=len(scan.artists))
-    result.newly_bound = await sync_artist_bindings(scan, retry_unverified=retry_unverified)
+    result.newly_bound = await sync_artist_bindings(
+        scan, retry_unverified=retry_unverified, on_progress=on_progress
+    )
 
     ref_date = today or datetime.now(timezone.utc).date()
     days = config.RADAR_LOOKBACK_DAYS if lookback_days is None else lookback_days
@@ -225,7 +232,8 @@ async def check_new_releases(
     artists = store.list_radar_artists(include_muted=False, verified_only=True)
     seen_dz_ids: set[str] = set()
 
-    for artist in artists:
+    total_artists = len(artists)
+    for idx, artist in enumerate(artists, start=1):
         dz_artist_id = artist["deezer_artist_id"]
         if not dz_artist_id or dz_artist_id in seen_dz_ids:
             continue
@@ -240,6 +248,8 @@ async def check_new_releases(
 
         result.artists_checked += 1
         store.mark_artist_checked(artist["artist_key"])
+        if on_progress is not None:
+            await on_progress("check", idx, total_artists)
 
         for alb in albums:
             aid = str(alb.get("id") or "").strip()

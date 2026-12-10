@@ -5,6 +5,7 @@ import contextlib
 from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
+import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
@@ -167,6 +168,21 @@ def render_artists_menu(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
+def _make_progress_cb(status_msg):
+    last_edit = 0.0
+
+    async def _cb(stage: str, done: int, total: int) -> None:
+        nonlocal last_edit
+        now = time.monotonic()
+        if done < total and (now - last_edit) < 3.0:
+            return
+        last_edit = now
+        label = "Binding library artists" if stage == "bind" else "Checking Deezer releases"
+        await common.safe_edit(status_msg, f"{label}: {done}/{total}…")
+
+    return _cb
+
+
 @common.authorized
 async def cmd_releases(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show the Release Friday radar digest (auto-syncing on first use)."""
@@ -174,7 +190,7 @@ async def cmd_releases(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not store.list_radar_artists():
         status_msg = await common.safe_send(msg, "Scanning library artists and checking Deezer…")
         try:
-            check = await radar.check_new_releases()
+            check = await radar.check_new_releases(on_progress=_make_progress_cb(status_msg))
         except Exception as exc:
             logger.exception("Initial radar check failed")
             await common.safe_edit(status_msg, f"Release check failed: {common._short(exc)}", final=True)
@@ -219,7 +235,7 @@ async def handle_radar_callback(update: Update, context: ContextTypes.DEFAULT_TY
         with contextlib.suppress(TelegramError):
             await query.edit_message_text("Checking Deezer for new releases…")
         try:
-            check = await radar.check_new_releases(retry_unverified=True)
+            check = await radar.check_new_releases(retry_unverified=True, on_progress=_make_progress_cb(query.message))
         except Exception as exc:
             logger.exception("Manual radar refresh failed")
             with contextlib.suppress(TelegramError):
