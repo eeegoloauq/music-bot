@@ -78,7 +78,7 @@ def format_stats_html(
         lines.append("<b>Top Artists</b>")
         for a in report.top_artists[:5]:
             lines.append(
-                f"• {reporting.esc(a.name)} — {a.minutes:,} min ({a.plays:,} plays)"
+                f"• {reporting.esc(a.name)}: {a.minutes:,} min ({a.plays:,} plays)"
             )
 
     if report.top_albums:

@@ -108,16 +108,16 @@ def _help_text(bot_username: str) -> str:
         "<b>Links</b>\n"
         "Paste any music URL (add <code>re</code> to force).\n\n"
         f"<b>Inline</b> (<code>@{bot_username} …</code>)\n"
-        "<code>(empty)</code> — now playing: audio, share, lyrics\n"
-        "<code>s …</code> — share audio or link from library\n"
-        "<code>del …</code> — delete track or album\n"
-        "<code>query</code> — search Deezer to download\n\n"
+        "<code>(empty)</code>: now playing: audio, share, lyrics\n"
+        "<code>s …</code>: share audio or link from library\n"
+        "<code>del …</code>: delete track or album\n"
+        "<code>query</code>: search Deezer to download\n\n"
         "<b>Menu</b>\n"
-        "/library — browse &amp; edit albums\n"
-        "/releases — new releases\n"
-        "/stats — listening stats &amp; Rewind\n"
-        "/upload — upload &amp; pending imports\n"
-        "/settings — providers, status &amp; tools\n\n"
+        "/library: browse &amp; edit albums\n"
+        "/releases: new releases\n"
+        "/stats: listening stats &amp; Rewind\n"
+        "/upload: upload &amp; pending imports\n"
+        "/settings: providers, status &amp; tools\n\n"
         "<b>Shortcuts</b>\n"
         "/discover · /ask · /status · /scan · /cleanup · /retag · /maintain · /backup · /provider"
     )
@@ -227,8 +227,8 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
     b = InlineKeyboardButton
     text = (
         "<b>Library tools</b>\n\n"
-        "<b>Full retag</b> — re-match albums on Deezer, rename folders, rewrite tags.\n"
-        "<b>Update specific fields</b> — update only selected fields (titles, genres, lyrics, art) without moving folders."
+        "<b>Full retag</b>: re-match albums on Deezer, rename folders, rewrite tags.\n"
+        "<b>Update specific fields</b>: update only selected fields (titles, genres, lyrics, art) without moving folders."
     )
     markup = InlineKeyboardMarkup([
         [b("Rescan Navidrome", callback_data="settings:scan"),

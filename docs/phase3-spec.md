@@ -10,7 +10,7 @@ Scope: implement Phase 3 items **1 (Listening Stats & Rewind)**, **2 (External R
 ### Data source (`navidrome.db` read-only)
 - Mount the Navidrome data directory read-only (e.g. `NAVIDROME_DB_PATH=/navidrome-data/navidrome.db`, mounting the directory `:ro` so SQLite WAL `-wal`/`-shm` files are readable; gracefully fall back to `immutable=1` if readonly WAL cannot open, and degrade cleanly to Subsonic API / library-only stats when unconfigured).
 - Verified Navidrome 0.65+ schema:
-  - `scrobbles(id, media_file_id, user_id, submission_time)` — `submission_time` is Unix epoch seconds. Skips are not recorded (Subsonic/Last.fm rule: >=50% or >=4 min), so listening time is `SUM(media_file.duration)` across scrobbles.
+  - `scrobbles(id, media_file_id, user_id, submission_time)`: `submission_time` is Unix epoch seconds. Skips are not recorded (Subsonic/Last.fm rule: >=50% or >=4 min), so listening time is `SUM(media_file.duration)` across scrobbles.
   - `media_file(id, path, title, album, artist, album_artist, album_id, duration, size, suffix, year, original_year, created_at, ...)`
   - **Genres live in `media_file_tags` + `tag`**, NOT the legacy `media_file.genre` column:
     `JOIN media_file_tags mft ON mft.media_file_id = s.media_file_id JOIN tag t ON t.id = mft.tag_id WHERE t.tag_name = 'genre'`.
@@ -21,11 +21,11 @@ Scope: implement Phase 3 items **1 (Listening Stats & Rewind)**, **2 (External R
 - Inline period selector: `Week`, `Month`, selectable `Year` (e.g. `2026`), `All Time`.
 - Fast text summary in-place (`edit_message_text`) with consistent bottom footer (`Back` left when opened from `/settings`).
 - Action buttons:
-  - **Generate Rewind cards (PNG)** — sends media group scaled to period:
+  - **Generate Rewind cards (PNG)**: sends media group scaled to period:
     - **Week:** 1 compact summary card.
     - **Month:** 2–3 cards (Summary, Top Artists/Albums, Top Songs).
     - **Year / All Time:** full 8-card editorial album (`send_media_group`).
-  - **Create `Rewind YYYY` playlist** — creates/updates a Navidrome playlist (`createPlaylist` / `updatePlaylist` via Subsonic API) with the top 50–100 tracks of the period so it immediately appears in Navidrome & Legato.
+  - **Create `Rewind YYYY` playlist**: creates/updates a Navidrome playlist (`createPlaylist` / `updatePlaylist` via Subsonic API) with the top 50–100 tracks of the period so it immediately appears in Navidrome & Legato.
 
 ### Approved Visual Spec for Rewind PNG Cards (`Pillow`)
 - **Renderer:** pure `Pillow` + 1 bundled clean sans-serif font with Cyrillic + Latin support (e.g. `Inter`). No Playwright, Chromium, Cairo, or WeasyPrint.
@@ -34,7 +34,7 @@ Scope: implement Phase 3 items **1 (Listening Stats & Rewind)**, **2 (External R
   - **NO glassmorphism boxes, NO borders, NO bottom footers, NO em-dashes, NO slop commentary, NO rank numbers (`1–5`) in lists.**
   - Top bar (`~4.5%` from top): period label on left (`Rewind '26`, `Week · ...`, `Month · ...`), brand on right from `REWIND_BRAND` env var (default `eeegoloauq/music-bot`, can be cleared).
   - Content sits strictly in the **upper `~12%–68%`** in a narrow left-aligned editorial column.
-  - **Seamless photo dissolve (critical — zero hard horizontal seam):**
+  - **Seamless photo dissolve (critical: zero hard horizontal seam):**
     1. Fill canvas with a muted dominant color sampled from the hero photo + soft full-bleed blurred ambient wash (`GaussianBlur`, low opacity).
     2. Anchor the **crisp, unblurred** hero photo at the bottom (`~54%–66%` height) and composite it using a **long, smooth multi-stop vertical alpha gradient** on its top edge (0% -> 3% -> 18% -> 52% -> 86% -> 100%) so the photo melts seamlessly into the top atmosphere behind the text.
   - **Real artist portraits:** fetch `picture_xl` from Deezer Public API (`/search/artist`) with local on-disk caching (fallback to artist's top album cover only if unavailable). Use circular crops for artists and rounded-square crops for albums/tracks.

@@ -53,9 +53,9 @@ Drop an album ZIP, folder, or individual audio files (`FLAC`, `MP3`, `M4A`, etc.
 Files sent directly as Telegram attachments are not imported (Telegram's Bot API caps downloads at 20 MB).
 
 When files arrive, the owner picks how to import them:
-- **Keep original** — preserves bytes, tags, artwork, lyrics, filenames, and folder layout without metadata lookups.
-- **Identify** — matches the release on Deezer, writes canonical tags (preserving supplied artwork/lyrics), and fetches missing lyrics/genres.
-- `/import <id> <url or Deezer ID>` — manual release override.
+- **Keep original**: preserves bytes, tags, artwork, lyrics, filenames, and folder layout without metadata lookups.
+- **Identify**: matches the release on Deezer, writes canonical tags (preserving supplied artwork/lyrics), and fetches missing lyrics/genres.
+- `/import <id> <url or Deezer ID>`: manual release override.
 
 Unfinished uploads stay in staging across restarts without startup spam; run `/upload` to reopen their choices. Supported sidecars (artwork, booklets, CUE/LOG, LRC, playlists) move with the album once audio is filed.
 
