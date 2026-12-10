@@ -9,7 +9,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from flows import common, library_actions, retag, downloads, catalog, soulseek_chat, uploads as upload_flow
+from flows import backup, common, library_actions, retag, downloads, catalog, soulseek_chat, uploads as upload_flow
 from inline import _DELETE_PREFIX
 import config
 import navidrome
@@ -105,7 +105,7 @@ def _help_text(bot_username: str) -> str:
         "/upload — upload &amp; pending imports\n"
         "/settings — providers, status &amp; tools\n\n"
         "<b>Shortcuts</b>\n"
-        "/status · /scan · /cleanup · /retag · /maintain · /provider"
+        "/status · /scan · /cleanup · /retag · /maintain · /backup · /provider"
     )
 
 
@@ -221,6 +221,7 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
         [b("Cleanup empty folders", callback_data="settings:cleanup")],
         [b("Full retag", callback_data="settings:retag")],
         [b("Update specific fields", callback_data="settings:maintain")],
+        [b("Export backup", callback_data="settings:backup")],
         [b("Back", callback_data="settings:home")],
     ])
     return text, markup
@@ -324,6 +325,9 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
         return
     if action == "maintain":
         await retag._show_maintenance_picker(update, context)
+        return
+    if action == "backup":
+        await backup.cmd_backup(update, context)
         return
     if action == "chat":
         await soulseek_chat.cmd_chat(update, context)

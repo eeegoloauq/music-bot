@@ -20,7 +20,7 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from flows import common, downloads, handlers, library_actions, retag, soulseek_chat
+from flows import backup, common, downloads, handlers, library_actions, retag, soulseek_chat
 from flows import uploads as upload_flow
 import inline
 from inline import handle_inline_query, handle_share_callback
@@ -113,6 +113,8 @@ async def _post_init(app: Application) -> None:
         common._spawn_background(_watch_uploads())
     if config.ALLOWED_USERS and config.NAVI_LOGIN and config.NAVI_PASS:
         common._spawn_background(inline.precache_now_playing_loop(app.bot))
+    if config.ALLOWED_USERS and config.BACKUP_INTERVAL_DAYS > 0:
+        common._spawn_background(backup.scheduled_backup_loop(app.bot))
     # One-page upload site feeding the same watched folder (off unless
     # UPLOAD_HTTP_PORT is set).
     if config.UPLOAD_HTTP_PORT:
@@ -151,6 +153,7 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("cleanup", library_actions.cmd_cleanup))
     app.add_handler(CommandHandler("chat", soulseek_chat.cmd_chat))
     app.add_handler(CommandHandler("retag", handlers.cmd_retag))
+    app.add_handler(CommandHandler("backup", backup.cmd_backup))
     app.add_handler(CommandHandler("library", handlers.cmd_library))
     app.add_handler(CommandHandler("releases", handlers.cmd_releases))
     app.add_handler(CommandHandler("settings", handlers.cmd_settings))
@@ -161,9 +164,11 @@ def _build_app() -> Application:
     app.add_handler(CallbackQueryHandler(handlers._handle_album_callback, pattern=r"^album:(open|preview|maintain):"))
     app.add_handler(CallbackQueryHandler(handlers._handle_retag_callback, pattern=r"^retag:(confirm|stop):"))
     app.add_handler(CallbackQueryHandler(retag._handle_undo_callback, pattern=r"^undo:[a-f0-9]{12}$"))
+    app.add_handler(CallbackQueryHandler(backup.handle_backup_callback, pattern=r"^backup:(import|cancel):[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.list_pending, pattern=r"^uploads:pending$"))
     app.add_handler(CommandHandler("import", upload_flow._upload_choices.manual))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.callback, pattern=r"^import:(original|match):[a-f0-9]{12}$"))
+    app.add_handler(MessageHandler(filters.Document.ALL, backup.handle_import_document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.handle_message))
     app.add_handler(InlineQueryHandler(handle_inline_query))
     app.add_handler(CallbackQueryHandler(handle_share_callback, pattern=r"^share:"))

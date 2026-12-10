@@ -153,6 +153,43 @@ async def get_cover_art(cover_id: str, size: int = 300) -> bytes:
         return await resp.read()
 
 
+async def get_playlists() -> list[dict]:
+    """Return summary list of Navidrome playlists."""
+    root = await _api_json("rest/getPlaylists")
+    items = root.get("playlists", {}).get("playlist", [])
+    if isinstance(items, dict):
+        items = [items]
+    return [p for p in items if isinstance(p, dict)]
+
+
+async def get_playlist(playlist_id: str) -> dict:
+    """Return a single Navidrome playlist with its track entries."""
+    root = await _api_json("rest/getPlaylist", {"id": playlist_id})
+    pl = root.get("playlist") or {}
+    return pl if isinstance(pl, dict) else {}
+
+
+async def get_starred() -> dict:
+    """Return Navidrome starred artists, albums, and songs."""
+    root = await _api_json("rest/getStarred2")
+    starred = root.get("starred2") or {}
+    if not isinstance(starred, dict):
+        return {"artists": [], "albums": [], "songs": []}
+
+    def _as_list(val) -> list[dict]:
+        if isinstance(val, dict):
+            return [val]
+        if isinstance(val, list):
+            return [x for x in val if isinstance(x, dict)]
+        return []
+
+    return {
+        "artists": _as_list(starred.get("artist")),
+        "albums": _as_list(starred.get("album")),
+        "songs": _as_list(starred.get("song")),
+    }
+
+
 async def ping() -> bool:
     """Check Navidrome reachability and credentials."""
     await _api_json("rest/ping")

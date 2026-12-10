@@ -2,14 +2,6 @@
 
 Larger work that shouldn't be done in passing. Remove an item when it ships.
 
-## Phase 1 — UX Simplification, Safety & Catalog Backups
-
-- **Catalog backup & universal import/restore.** Export versioned `library.json` (artists, albums,
-  tracks, IDs/ISRCs, plus Navidrome playlists and starred items) and human-readable `library.md`
-  to Telegram on demand or on a schedule. Support diff-based restore from `library.json` as well
-  as universal playlist/library import from `.csv` (Exportify/Soundiiz/TuneMyMusic) and `.m3u` /
-  `.m3u8` files through a single deduplicating pipeline against Navidrome.
-
 ## Phase 2 — Release Radar, Wishlist & Library Hygiene
 
 - **Release Friday radar.** Track new releases via Deezer Public API using one-time verified

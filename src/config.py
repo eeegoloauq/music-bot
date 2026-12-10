@@ -69,3 +69,6 @@ SLSK_CHAT_STATE_PATH = os.getenv("SLSK_CHAT_STATE_PATH", "/data/slsk-chat.json")
 
 # Undo rollback snapshots written before retag/maintain mutations.
 UNDO_DIR = os.getenv("UNDO_DIR", "/data/undo")
+
+# Optional scheduled catalog backup (days between exports; 0 = disabled).
+BACKUP_INTERVAL_DAYS = int(os.getenv("BACKUP_INTERVAL_DAYS", "0"))
