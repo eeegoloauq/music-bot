@@ -159,3 +159,36 @@ async def test_cmd_settings_and_status_callback(monkeypatch):
     )
     lib_cbs = [b.callback_data for row in lib_q.edit_message_text.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
     assert lib_cbs == ["settings:scan", "settings:cleanup", "settings:retag", "settings:maintain", "settings:hygiene", "settings:wishlist", "settings:backup", "settings:import", "settings:home"]
+
+
+async def test_settings_wishlist_and_providers_footer_back_buttons(monkeypatch, tmp_path):
+    import store
+    from flows import library_actions, wishlist as wishlist_flow
+
+    monkeypatch.setattr(config, "ALLOWED_USERS", [1])
+    monkeypatch.setattr(config, "STATE_DB_PATH", str(tmp_path / "state.db"))
+    store.init_db()
+
+    q = SimpleNamespace(
+        data="settings:wishlist",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=1, reply_text=AsyncMock()),
+    )
+    update = SimpleNamespace(
+        effective_user=SimpleNamespace(id=1),
+        effective_chat=SimpleNamespace(id=1),
+        callback_query=q,
+    )
+    await handlers._handle_settings_callback(update, None)
+    footer = q.edit_message_text.call_args.kwargs["reply_markup"].inline_keyboard[-1]
+    assert [b.text for b in footer] == ["Back", "Refresh"]
+    assert footer[0].callback_data == "settings:library"
+
+    # Empty top-level artist folder is caught by cleanup, non-empty top-level user folder is skipped.
+    music = tmp_path / "music"
+    (music / "Taylor Swift").mkdir(parents=True)
+    (music / "screenshots").mkdir(parents=True)
+    (music / "screenshots" / "shot.png").write_bytes(b"PNG")
+    found = library_actions.find_audioless_releases(str(music))
+    assert found == [str(music / "Taylor Swift")]

@@ -239,7 +239,17 @@ async def _search_track_peers(query, entry: dict) -> None:
 
 # --- Wishlist management UI -------------------------------------------------
 
-def render_wishlist(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
+def _extract_back_cb(message) -> str | None:
+    markup = getattr(message, "reply_markup", None)
+    for row in getattr(markup, "inline_keyboard", ()) or ():
+        for btn in row:
+            cb = getattr(btn, "callback_data", None) or ""
+            if cb.startswith("settings:"):
+                return cb
+    return None
+
+
+def render_wishlist(chat_id: int, *, back_cb: str | None = None) -> tuple[str, InlineKeyboardMarkup]:
     items = store.list_wishlist(chat_id=chat_id, status="pending")
     lines = ["<b>Wishlist</b>"]
     rows: list[list[InlineKeyboardButton]] = []
@@ -268,7 +278,11 @@ def render_wishlist(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
         if len(items) > 10:
             lines.append(f"+{len(items) - 10} more")
 
-    rows.append([InlineKeyboardButton("Refresh", callback_data="wish:list")])
+    footer: list[InlineKeyboardButton] = []
+    if back_cb:
+        footer.append(InlineKeyboardButton("Back", callback_data=back_cb))
+    footer.append(InlineKeyboardButton("Refresh", callback_data="wish:list"))
+    rows.append(footer)
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
@@ -295,7 +309,8 @@ async def handle_wishlist_callback(update: Update, context: ContextTypes.DEFAULT
 
     if action == "list":
         await query.answer()
-        text, markup = render_wishlist(chat_id)
+        back_cb = _extract_back_cb(query.message)
+        text, markup = render_wishlist(chat_id, back_cb=back_cb)
         with contextlib.suppress(TelegramError):
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return
@@ -308,7 +323,8 @@ async def handle_wishlist_callback(update: Update, context: ContextTypes.DEFAULT
             return
         store.remove_wishlist_item(item_id)
         await query.answer("Removed from wishlist")
-        text, markup = render_wishlist(chat_id)
+        back_cb = _extract_back_cb(query.message)
+        text, markup = render_wishlist(chat_id, back_cb=back_cb)
         with contextlib.suppress(TelegramError):
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return

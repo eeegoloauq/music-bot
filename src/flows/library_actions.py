@@ -186,8 +186,8 @@ def _release_folder_for_track(full_path: str) -> str | None:
 
 
 def find_audioless_releases(music_dir: str | None = None) -> list[str]:
-    """Return release folders (``Artist/Album``) that contain no audio files
-    and only known sidecar files (or are empty)."""
+    """Return release folders (``Artist/Album``) with no audio and only known
+    sidecar files, plus truly empty top-level artist folders."""
     root = music_dir or config.MUSIC_DIR
     if not os.path.isdir(root):
         return []
@@ -196,7 +196,14 @@ def find_audioless_releases(music_dir: str | None = None) -> list[str]:
         if (artist_entry.is_symlink() or not artist_entry.is_dir()
                 or artist_entry.name.startswith((".", "lost"))):
             continue
-        for album_entry in sorted(os.scandir(artist_entry.path), key=lambda e: e.name.casefold()):
+        try:
+            children = list(os.scandir(artist_entry.path))
+        except OSError:
+            continue
+        if not children:
+            found.append(artist_entry.path)
+            continue
+        for album_entry in sorted(children, key=lambda e: e.name.casefold()):
             if album_entry.is_symlink() or not album_entry.is_dir():
                 continue
             if _count_audio(album_entry.path) == 0 and _only_leftovers(album_entry.path):
@@ -298,7 +305,20 @@ async def _handle_cleanup_callback(update: Update, context: ContextTypes.DEFAULT
     def _run_cleanup() -> tuple[int, int]:
         removed = 0
         skipped = 0
+        real_music_dir = os.path.realpath(config.MUSIC_DIR)
         for rel in rels:
+            if os.sep not in rel:
+                cand = os.path.normpath(os.path.join(config.MUSIC_DIR, rel))
+                real_cand = os.path.realpath(cand)
+                if (os.path.islink(cand) or not os.path.isdir(cand)
+                        or not real_cand.startswith(real_music_dir + os.sep)):
+                    skipped += 1
+                    continue
+                if _remove_if_empty(cand):
+                    removed += 1
+                else:
+                    skipped += 1
+                continue
             full_path, err = _check_delete_path(rel)
             if err or not full_path or not os.path.isdir(full_path):
                 skipped += 1

@@ -28,7 +28,13 @@ _WL_PAGE_SIZE = 8
 _sessions: OrderedDict[str, dict] = OrderedDict()
 
 
-def _store_session(owner: int, chat: int, issues: list[hygiene.HygieneIssue]) -> str:
+def _store_session(
+    owner: int,
+    chat: int,
+    issues: list[hygiene.HygieneIssue],
+    *,
+    back_cb: str | None = None,
+) -> str:
     token = uuid.uuid4().hex[:12]
     _sessions[token] = {
         "owner": int(owner),
@@ -114,14 +120,18 @@ def render_audit_page(
             nav.append(InlineKeyboardButton("Next", callback_data=f"hyg:page:{token}:{clamped_page + 1}"))
         rows.append(nav)
 
-    footer = [InlineKeyboardButton("Rescan", callback_data="hyg:rescan")]
+    footer: list[InlineKeyboardButton] = []
+    back_cb = session.get("back_cb")
+    if back_cb:
+        footer.append(InlineKeyboardButton("Back", callback_data=back_cb))
+    footer.append(InlineKeyboardButton("Rescan", callback_data="hyg:rescan"))
     if ignored_total:
-        footer.append(InlineKeyboardButton(f"Ignored ({ignored_total})", callback_data="hyg:wl:0"))
+        footer.append(InlineKeyboardButton(f"Ignored ({ignored_total})", callback_data=f"hyg:wl:0:{token}"))
     rows.append(footer)
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
-def render_whitelist_page(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+def render_whitelist_page(page: int = 0, *, token: str | None = None) -> tuple[str, InlineKeyboardMarkup]:
     ignores = store.list_hygiene_ignores()
     page_items, clamped_page, total_pages = radar.paginate(ignores, page, _WL_PAGE_SIZE)
 
@@ -145,25 +155,51 @@ def render_whitelist_page(page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
 
     if total_pages > 1:
         nav: list[InlineKeyboardButton] = []
+        suffix = f":{token}" if token else ""
         if clamped_page > 0:
-            nav.append(InlineKeyboardButton("Prev", callback_data=f"hyg:wl:{clamped_page - 1}"))
+            nav.append(InlineKeyboardButton("Prev", callback_data=f"hyg:wl:{clamped_page - 1}{suffix}"))
         nav.append(InlineKeyboardButton(f"{clamped_page + 1}/{total_pages}", callback_data="hyg:noop"))
         if clamped_page + 1 < total_pages:
-            nav.append(InlineKeyboardButton("Next", callback_data=f"hyg:wl:{clamped_page + 1}"))
+            nav.append(InlineKeyboardButton("Next", callback_data=f"hyg:wl:{clamped_page + 1}{suffix}"))
         rows.append(nav)
 
-    rows.append([InlineKeyboardButton("Run audit", callback_data="hyg:rescan")])
+    back_target = f"hyg:page:{token}:0" if token and token in _sessions else "hyg:rescan"
+    rows.append([
+        InlineKeyboardButton("Back", callback_data=back_target),
+        InlineKeyboardButton("Rescan", callback_data="hyg:rescan"),
+    ])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
+def _extract_back_cb(message) -> str | None:
+    markup = getattr(message, "reply_markup", None)
+    for row in getattr(markup, "inline_keyboard", ()) or ():
+        for btn in row:
+            cb = getattr(btn, "callback_data", None) or ""
+            if cb.startswith("settings:"):
+                return cb
+    return None
+
+
 @common.authorized
-async def cmd_hygiene(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_hygiene(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    *,
+    back_cb: str | None = None,
+):
     """Run a read-only hygiene audit and show the dry-run preview."""
+    query = getattr(update, "callback_query", None)
     msg = getattr(update, "effective_message", None) or update.message
     user_id = update.effective_user.id
     chat_id = update.effective_chat.id
 
-    status_msg = await common.safe_send(msg, "Running read-only library hygiene audit…")
+    if query and back_cb:
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text("Running read-only library hygiene audit…")
+        status_msg = query.message
+    else:
+        status_msg = await common.safe_send(msg, "Running read-only library hygiene audit…")
     try:
         issues = await asyncio.to_thread(hygiene.scan_library_hygiene)
     except Exception as exc:
@@ -171,7 +207,7 @@ async def cmd_hygiene(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await common.safe_edit(status_msg, f"Hygiene audit failed: {common._short(exc)}", final=True)
         return
 
-    token = _store_session(user_id, chat_id, issues)
+    token = _store_session(user_id, chat_id, issues, back_cb=back_cb)
     text, markup = render_audit_page(token, _sessions[token])
     await common.safe_edit(status_msg, text, final=True, parse_mode="HTML", reply_markup=markup)
 
@@ -194,19 +230,21 @@ async def handle_hygiene_callback(update: Update, context: ContextTypes.DEFAULT_
 
     if action == "rescan":
         await query.answer("Scanning…")
+        back_cb = _extract_back_cb(query.message)
         with contextlib.suppress(TelegramError):
             await query.edit_message_text("Running read-only library hygiene audit…")
         issues = await asyncio.to_thread(hygiene.scan_library_hygiene)
-        token = _store_session(user_id, chat_id, issues)
+        token = _store_session(user_id, chat_id, issues, back_cb=back_cb)
         text, markup = render_audit_page(token, _sessions[token])
         with contextlib.suppress(TelegramError):
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return
 
-    if action == "wl" and len(parts) == 3:
+    if action == "wl" and len(parts) in (3, 4):
         await query.answer()
         page = int(parts[2]) if parts[2].isdigit() else 0
-        text, markup = render_whitelist_page(page)
+        token = parts[3] if len(parts) == 4 else None
+        text, markup = render_whitelist_page(page, token=token)
         with contextlib.suppress(TelegramError):
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return

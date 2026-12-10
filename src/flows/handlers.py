@@ -194,8 +194,8 @@ def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, Inli
             InlineKeyboardButton("Setup docs", url=common._PROVIDER_GUIDE),
         ])
     rows.append([
-        InlineKeyboardButton("Refresh", callback_data="settings:providers"),
         InlineKeyboardButton("Back", callback_data="settings:home"),
+        InlineKeyboardButton("Refresh", callback_data="settings:providers"),
     ])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
@@ -217,14 +217,14 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
         "<b>Update specific fields</b> — update only selected fields (titles, genres, lyrics, art) without moving folders."
     )
     markup = InlineKeyboardMarkup([
-        [b("Rescan Navidrome", callback_data="settings:scan")],
-        [b("Cleanup empty folders", callback_data="settings:cleanup")],
-        [b("Full retag", callback_data="settings:retag")],
-        [b("Update specific fields", callback_data="settings:maintain")],
-        [b("Hygiene audit", callback_data="settings:hygiene")],
-        [b("Wishlist", callback_data="settings:wishlist")],
-        [b("Export backup", callback_data="settings:backup")],
-        [b("Import / Restore", callback_data="settings:import")],
+        [b("Rescan Navidrome", callback_data="settings:scan"),
+         b("Cleanup empty", callback_data="settings:cleanup")],
+        [b("Full retag", callback_data="settings:retag"),
+         b("Update fields", callback_data="settings:maintain")],
+        [b("Hygiene audit", callback_data="settings:hygiene"),
+         b("Wishlist", callback_data="settings:wishlist")],
+        [b("Export backup", callback_data="settings:backup"),
+         b("Import / Restore", callback_data="settings:import")],
         [b("Back", callback_data="settings:home")],
     ])
     return text, markup
@@ -289,8 +289,8 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
                 f"<b>Status</b>\n\n{summary}",
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("Refresh", callback_data="settings:status"),
                     InlineKeyboardButton("Back", callback_data="settings:home"),
+                    InlineKeyboardButton("Refresh", callback_data="settings:status"),
                 ]]),
             )
         return
@@ -322,10 +322,10 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
         await retag._show_maintenance_picker(update, context)
         return
     if action == "hygiene":
-        await hygiene_flow.cmd_hygiene(update, context)
+        await hygiene_flow.cmd_hygiene(update, context, back_cb="settings:library")
         return
     if action == "wishlist":
-        text, markup = wishlist.render_wishlist(update.effective_chat.id)
+        text, markup = wishlist.render_wishlist(update.effective_chat.id, back_cb="settings:library")
         with contextlib.suppress(TelegramError):
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return
@@ -346,7 +346,7 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
             )
         return
     if action == "chat":
-        await soulseek_chat.cmd_chat(update, context)
+        await soulseek_chat.cmd_chat(update, context, back_cb="settings:providers")
         return
 
 

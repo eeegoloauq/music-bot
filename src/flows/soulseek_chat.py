@@ -105,12 +105,23 @@ def _iter_incoming(conversations: list[dict]):
             yield _message_key(username, msg), username, text
 
 
-def _toggle_markup(enabled: bool) -> InlineKeyboardMarkup:
+def _extract_back_cb(message) -> str | None:
+    markup = getattr(message, "reply_markup", None)
+    for row in getattr(markup, "inline_keyboard", ()) or ():
+        for btn in row:
+            cb = getattr(btn, "callback_data", None) or ""
+            if cb.startswith("settings:"):
+                return cb
+    return None
+
+
+def _toggle_markup(enabled: bool, *, back_cb: str | None = None) -> InlineKeyboardMarkup:
     action = "off" if enabled else "on"
     label = "Turn off" if enabled else "Turn on"
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton(label, callback_data=f"slskchat:{action}"),
-    ]])
+    rows = [[InlineKeyboardButton(label, callback_data=f"slskchat:{action}")]]
+    if back_cb:
+        rows.append([InlineKeyboardButton("Back", callback_data=back_cb)])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _seed_seen(state: dict) -> None:
@@ -128,7 +139,12 @@ async def _seed_seen(state: dict) -> None:
 
 
 @common.authorized
-async def cmd_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_chat(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    *,
+    back_cb: str | None = None,
+):
     msg = getattr(update, "effective_message", None) or update.message
     if not providers.configured():
         await msg.reply_text("Soulseek provider is not configured.")
@@ -157,11 +173,14 @@ async def cmd_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     status = "on" if subscribed else "off"
     hint = "\nReply to a forwarded message to send a Soulseek PM." if subscribed else ""
-    await msg.reply_text(
-        f"Soulseek PM forwarding: <b>{status}</b>{hint}",
-        parse_mode="HTML",
-        reply_markup=_toggle_markup(subscribed),
-    )
+    text = f"Soulseek PM forwarding: <b>{status}</b>{hint}"
+    markup = _toggle_markup(subscribed, back_cb=back_cb)
+    query = getattr(update, "callback_query", None)
+    if query and back_cb:
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
+    else:
+        await msg.reply_text(text, parse_mode="HTML", reply_markup=markup)
 
 
 @common.authorized
@@ -192,11 +211,12 @@ async def handle_chat_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     await query.answer("Forwarding enabled." if want else "Forwarding disabled.")
     status = "on" if want else "off"
     hint = "\nReply to a forwarded message to send a Soulseek PM." if want else ""
+    back_cb = _extract_back_cb(query.message)
     with contextlib.suppress(TelegramError):
         await query.edit_message_text(
             f"Soulseek PM forwarding: <b>{status}</b>{hint}",
             parse_mode="HTML",
-            reply_markup=_toggle_markup(want),
+            reply_markup=_toggle_markup(want, back_cb=back_cb),
         )
 
 
