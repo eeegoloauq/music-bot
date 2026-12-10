@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS hygiene_ignores (
     ignored_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS kv_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rec_dismissed (
     artist_key TEXT PRIMARY KEY,
     artist_name TEXT NOT NULL,
@@ -513,3 +519,22 @@ def clear_dismissed_rec_artists() -> int:
     with _connect() as conn:
         cur = conn.execute("DELETE FROM rec_dismissed")
     return cur.rowcount
+
+
+def get_kv(key: str) -> str | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM kv_state WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+
+def set_kv(key: str, value: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO kv_state (key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (key, value, _iso()),
+        )
+        conn.commit()

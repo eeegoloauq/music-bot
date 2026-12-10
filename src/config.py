@@ -94,6 +94,8 @@ NAVIDROME_DB_PATH = os.getenv("NAVIDROME_DB_PATH", "").strip()
 
 # Top-right brand label on Rewind PNG cards (set to "" to omit).
 REWIND_API_TOKEN = os.getenv("REWIND_API_TOKEN", "").strip()
+REWIND_AUTO_ENABLED = os.getenv("REWIND_AUTO_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+REWIND_AUTO_MIN_PLAYS = max(1, int(os.getenv("REWIND_AUTO_MIN_PLAYS", "50") or "50"))
 REWIND_BRAND = os.getenv("REWIND_BRAND", "eeegoloauq/music-bot").strip()
 
 # On-disk cache for Deezer artist portraits used on Rewind cards.

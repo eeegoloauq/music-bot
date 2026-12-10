@@ -107,3 +107,38 @@ def test_card_7_genre_opacity_cascade_actually_blends():
     top_max = max(sum(p) for p in top_band.getdata())
     fifth_max = max(sum(p) for p in fifth_band.getdata())
     assert top_max > fifth_max + 150
+
+
+@pytest.mark.asyncio
+async def test_december_auto_rewind_fires_once(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace
+    import store
+    from flows import stats as stats_flow
+
+    db = tmp_path / "navidrome.db"
+    _seed_navidrome_db(db)
+    monkeypatch.setattr(config, "NAVIDROME_DB_PATH", str(db))
+    monkeypatch.setattr(config, "STATE_DB_PATH", str(tmp_path / "state.db"))
+    monkeypatch.setattr(config, "ALLOWED_USERS", [42])
+    monkeypatch.setattr(config, "REWIND_AUTO_ENABLED", True)
+    monkeypatch.setattr(config, "REWIND_AUTO_MIN_PLAYS", 2)
+    store.init_db()
+
+    fake_bot = SimpleNamespace(send_media_group=AsyncMock())
+    monkeypatch.setattr(
+        rewind_cards, "render_rewind_cards",
+        AsyncMock(return_value=[("c1.png", b"PNG")]),
+    )
+
+    # April: must not send
+    assert await stats_flow.maybe_send_yearly_rewind(fake_bot, now=datetime(2026, 4, 15, tzinfo=timezone.utc)) is False
+    assert fake_bot.send_media_group.call_count == 0
+
+    # December with enough plays: sends once
+    assert await stats_flow.maybe_send_yearly_rewind(fake_bot, now=datetime(2026, 12, 10, tzinfo=timezone.utc)) is True
+    assert fake_bot.send_media_group.call_count == 1
+
+    # Second December check: already delivered, must not resend
+    assert await stats_flow.maybe_send_yearly_rewind(fake_bot, now=datetime(2026, 12, 11, tzinfo=timezone.utc)) is False
+    assert fake_bot.send_media_group.call_count == 1

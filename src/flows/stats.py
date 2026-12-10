@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import datetime
+from datetime import datetime, timezone
 import io
 import logging
 
@@ -18,6 +18,7 @@ from flows import common, library_actions
 import navidrome
 import reporting
 import rewind_cards
+import store
 
 logger = logging.getLogger(__name__)
 
@@ -327,3 +328,40 @@ async def handle_stats_callback(update: Update, context: ContextTypes.DEFAULT_TY
         return
 
     await query.answer()
+
+
+async def maybe_send_yearly_rewind(bot, *, now: datetime | None = None) -> bool:
+    """Deliver the current year'''s Rewind album once in December when enough plays exist."""
+    if not config.REWIND_AUTO_ENABLED or not config.ALLOWED_USERS or not analytics.is_configured():
+        return False
+    cur = now or datetime.now(timezone.utc)
+    if cur.month != 12:
+        return False
+    year_str = str(cur.year)
+    if store.get_kv("last_auto_rewind_year") == year_str:
+        return False
+    report = await asyncio.to_thread(analytics.build_report, f"year:{cur.year}")
+    if report.total_plays < config.REWIND_AUTO_MIN_PLAYS:
+        return False
+    cards = await rewind_cards.render_rewind_cards(report)
+    if not cards:
+        return False
+    chat_id = config.ALLOWED_USERS[0]
+    media = [
+        InputMediaPhoto(media=data, caption=f"{report.period_label} is ready!" if idx == 0 else None)
+        for idx, (_fname, data) in enumerate(cards)
+    ]
+    await bot.send_media_group(chat_id=chat_id, media=media)
+    store.set_kv("last_auto_rewind_year", year_str)
+    return True
+
+
+async def scheduled_rewind_loop(bot) -> None:
+    """Check periodically in December whether the yearly Rewind should be delivered."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await maybe_send_yearly_rewind(bot)
+        except Exception:
+            logger.exception("Scheduled yearly Rewind check failed")
+        await asyncio.sleep(6 * 3600)

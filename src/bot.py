@@ -38,6 +38,7 @@ from flows import (
 from flows import uploads as upload_flow
 import inline
 from inline import handle_inline_query, handle_share_callback
+import analytics
 import config
 import journal
 import llm
@@ -137,6 +138,8 @@ async def _post_init(app: Application) -> None:
         common._spawn_background(radar_flow.scheduled_radar_loop(app.bot))
     if config.ALLOWED_USERS and config.HYGIENE_INTERVAL_DAYS > 0:
         common._spawn_background(hygiene_flow.scheduled_hygiene_loop(app.bot))
+    if config.ALLOWED_USERS and config.REWIND_AUTO_ENABLED and analytics.is_configured():
+        common._spawn_background(stats_flow.scheduled_rewind_loop(app.bot))
     # One-page upload site feeding the same watched folder (off unless
     # UPLOAD_HTTP_PORT is set).
     if config.UPLOAD_HTTP_PORT:
