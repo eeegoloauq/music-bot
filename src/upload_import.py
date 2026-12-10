@@ -50,6 +50,7 @@ from library.importing import (
 )
 from library.writing import copy_into_library
 from library.flac_info import restore_sample_count
+from upload_matcher import match_staged_tracks
 from uploads import ART_EXTS, SIDECAR_EXTS, IntakeReport, _inventory_tree
 
 logger = logging.getLogger(__name__)
@@ -305,18 +306,6 @@ def _staged_audio(staging_dir: str) -> list[str]:
     )
 
 
-def _find_staged_track(staging_dir: str, track: dict) -> str | None:
-    """Match one Deezer track to a staged file — same ISRC / number+title /
-    title matching a library folder gets, applied to each staged subdir."""
-    for root, _dirs, files in os.walk(staging_dir):
-        if not files:
-            continue
-        hit = _find_existing_track(root, track)
-        if hit:
-            return hit
-    return None
-
-
 def _format_label(path: str) -> str:
     ext = os.path.splitext(path)[1].lstrip(".").upper()
     parts = [ext]
@@ -396,9 +385,13 @@ async def import_staged_album(album: dict, staging_dir: str, dest_dir: str,
     failed: list[tuple[str, str]] = []
     format_label = ""
     total = len(album["tracks"])
+    staged_matches = await asyncio.to_thread(
+        match_staged_tracks, staging_dir, album["tracks"],
+        exact_finder=_find_existing_track,
+    )
 
     for i, track in enumerate(album["tracks"], 1):
-        src = await asyncio.to_thread(_find_staged_track, staging_dir, track)
+        src = staged_matches.get(i - 1)
         existing = await asyncio.to_thread(_find_existing_track, album_dir, track)
         if existing:
             # Same dedup semantics as a re-pasted link: keep the library copy,
