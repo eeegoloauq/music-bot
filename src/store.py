@@ -13,7 +13,7 @@ from typing import Iterator
 
 import config
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS radar_artists (
@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS hygiene_ignores (
     kind TEXT NOT NULL,
     label TEXT NOT NULL,
     ignored_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rec_dismissed (
+    artist_key TEXT PRIMARY KEY,
+    artist_name TEXT NOT NULL,
+    dismissed_at TEXT NOT NULL
 );
 """
 
@@ -463,3 +469,47 @@ def is_hygiene_ignored(issue_key: str) -> bool:
             "SELECT 1 FROM hygiene_ignores WHERE issue_key = ?", (issue_key,)
         ).fetchone()
     return row is not None
+
+
+# --- External Recommendations: dismissed artists ----------------------------
+
+def dismiss_rec_artist(artist_key: str, artist_name: str) -> None:
+    key = (artist_key or "").strip().casefold()
+    if not key:
+        return
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO rec_dismissed (artist_key, artist_name, dismissed_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(artist_key) DO UPDATE SET
+                artist_name = excluded.artist_name,
+                dismissed_at = excluded.dismissed_at
+            """,
+            (key, (artist_name or "").strip(), _iso()),
+        )
+
+
+def list_dismissed_rec_artists() -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM rec_dismissed ORDER BY dismissed_at DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def is_rec_artist_dismissed(artist_key: str) -> bool:
+    key = (artist_key or "").strip().casefold()
+    if not key:
+        return False
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM rec_dismissed WHERE artist_key = ?", (key,)
+        ).fetchone()
+    return row is not None
+
+
+def clear_dismissed_rec_artists() -> int:
+    with _connect() as conn:
+        cur = conn.execute("DELETE FROM rec_dismissed")
+    return cur.rowcount

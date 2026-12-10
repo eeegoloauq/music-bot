@@ -157,6 +157,42 @@ async def get_artist_albums(artist_id: str, limit: int = 50) -> list[dict]:
     return data.get("data", [])
 
 
+async def get_artist_related(artist_id: str, limit: int = 20) -> list[dict]:
+    """Fetch related artists for ``artist_id`` from Deezer."""
+    if not artist_id:
+        return []
+    data = await _get(f"/artist/{artist_id}/related", params={"limit": limit})
+    return data.get("data", [])
+
+
+async def get_artist_portrait_url(artist_name: str) -> str | None:
+    """Return Deezer ``picture_xl`` URL for ``artist_name``, or None."""
+    if not artist_name or not artist_name.strip():
+        return None
+    hits = await search_artists(artist_name.strip(), limit=5)
+    if not hits:
+        return None
+    target = artist_name.strip().casefold()
+    chosen = None
+    for h in hits:
+        if (h.get("name") or "").strip().casefold() == target:
+            chosen = h
+            break
+    if chosen is None:
+        for h in hits:
+            if _artist_word_overlap(artist_name, h.get("name") or ""):
+                chosen = h
+                break
+    if chosen is None:
+        return None
+    for key in ("picture_xl", "picture_big", "picture_medium"):
+        url = chosen.get(key) or ""
+        # Skip Deezer's generic placeholder silhouette (empty hash segment)
+        if url and "/artist//1000x1000" not in url and "/artist//500x500" not in url:
+            return url
+    return None
+
+
 import re as _re
 import unicodedata as _ud
 

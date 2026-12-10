@@ -20,12 +20,27 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from flows import backup, common, downloads, handlers, hygiene as hygiene_flow, library_actions, radar as radar_flow, retag, soulseek_chat, wishlist
+from flows import (
+    assistant as assistant_flow,
+    backup,
+    common,
+    downloads,
+    handlers,
+    hygiene as hygiene_flow,
+    library_actions,
+    radar as radar_flow,
+    recommendations as rec_flow,
+    retag,
+    soulseek_chat,
+    stats as stats_flow,
+    wishlist,
+)
 from flows import uploads as upload_flow
 import inline
 from inline import handle_inline_query, handle_share_callback
 import config
 import journal
+import llm
 import metadata
 import navidrome
 import providers
@@ -77,11 +92,13 @@ async def _post_init(app: Application) -> None:
     commands = [
         BotCommand("library", "Browse and edit albums"),
         BotCommand("releases", "New releases"),
-        BotCommand("stats", "Library size"),
+        BotCommand("stats", "Listening stats & Rewind"),
         BotCommand("upload", "Upload page and pending imports"),
         BotCommand("settings", "Status, providers and tools"),
     ]
     await app.bot.set_my_commands(commands)
+    if llm.is_configured():
+        llm.install_log_buffer()
     # Reclaim space from prior failed sessions — partial files left in
     # the slskd staging dir would otherwise pile up forever. Async so the
     # bot is responsive even on a slow fs scan.
@@ -130,6 +147,7 @@ async def _shutdown(app: Application) -> None:
     await metadata.close()
     await providers.close()
     await navidrome.close()
+    await llm.close()
     await upload_web.stop()
 
 
@@ -165,7 +183,12 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("maintain", handlers.cmd_maintain))
     app.add_handler(CommandHandler("wishlist", wishlist.cmd_wishlist))
     app.add_handler(CommandHandler("hygiene", hygiene_flow.cmd_hygiene))
+    app.add_handler(CommandHandler("discover", rec_flow.cmd_discover))
+    app.add_handler(CommandHandler("ask", assistant_flow.cmd_ask))
     app.add_handler(CallbackQueryHandler(handlers._handle_settings_callback, pattern=r"^settings:"))
+    app.add_handler(CallbackQueryHandler(stats_flow.handle_stats_callback, pattern=r"^stats:"))
+    app.add_handler(CallbackQueryHandler(rec_flow.handle_rec_callback, pattern=r"^rec:"))
+    app.add_handler(CallbackQueryHandler(assistant_flow.handle_llm_callback, pattern=r"^llm:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_maintenance_callback,
                                         pattern=r"^maintain:(titles|genres|lyrics|artwork|preview|close):[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(handlers._handle_album_callback, pattern=r"^album:(open|preview|maintain):"))

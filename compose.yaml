@@ -16,6 +16,9 @@ services:
       # would otherwise auto-create it root-owned on first up. Files inside land
       # 0664 from the umask, so a host account in the group can manage them.
       - ./bot-data:/data
+      # Optional read-only Navidrome data directory for /stats Rewind cards
+      # and scrobble-based recommendations (set NAVIDROME_DB_PATH in .env).
+      #- ${NAVIDROME_DATA_DIR:-/path/to/navidrome-data}:/navidrome-data:ro
     # Local-upload web page (optional): set UPLOAD_HTTP_PORT and
     # UPLOAD_HTTP_TOKEN in .env, then uncomment. Loopback is the default;
     # use an HTTPS reverse proxy for remote browser access.

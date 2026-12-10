@@ -52,7 +52,10 @@ def _auth_params() -> dict[str, str]:
     }
 
 
-async def _api_json(path: str, extra_params: dict | None = None) -> dict:
+async def _api_json(
+    path: str,
+    extra_params: dict | list[tuple[str, str]] | None = None,
+) -> dict:
     """Call a Subsonic JSON endpoint. Returns the subsonic-response dict.
 
     Raises:
@@ -61,9 +64,13 @@ async def _api_json(path: str, extra_params: dict | None = None) -> dict:
         aiohttp.ClientError: network / connection failures.
     """
     url = urljoin(NAVI_URL + "/", path)
-    params = _auth_params()
-    if extra_params:
-        params.update(extra_params)
+    auth = _auth_params()
+    if isinstance(extra_params, list):
+        params: dict | list[tuple[str, str]] = list(auth.items()) + extra_params
+    else:
+        params = auth
+        if extra_params:
+            params.update(extra_params)
     session = await _get_session()
     async with session.get(url, params=params, timeout=_DEFAULT_TIMEOUT) as resp:
         data = await resp.json(content_type=None)
@@ -167,6 +174,80 @@ async def get_playlist(playlist_id: str) -> dict:
     root = await _api_json("rest/getPlaylist", {"id": playlist_id})
     pl = root.get("playlist") or {}
     return pl if isinstance(pl, dict) else {}
+
+
+async def create_playlist(name: str, song_ids: list[str] | None = None) -> dict:
+    """Create a Navidrome playlist via Subsonic ``createPlaylist``."""
+    params: list[tuple[str, str]] = [("name", name)]
+    for sid in (song_ids or []):
+        params.append(("songId", str(sid)))
+    root = await _api_json("rest/createPlaylist", params)
+    pl = root.get("playlist") or {}
+    return pl if isinstance(pl, dict) else {}
+
+
+async def update_playlist(
+    playlist_id: str,
+    *,
+    name: str | None = None,
+    song_ids_to_add: list[str] | None = None,
+    song_indices_to_remove: list[int] | None = None,
+) -> None:
+    """Update a Navidrome playlist via Subsonic ``updatePlaylist``."""
+    params: list[tuple[str, str]] = [("playlistId", str(playlist_id))]
+    if name is not None:
+        params.append(("name", name))
+    for idx in (song_indices_to_remove or []):
+        params.append(("songIndexToRemove", str(idx)))
+    for sid in (song_ids_to_add or []):
+        params.append(("songIdToAdd", str(sid)))
+    await _api_json("rest/updatePlaylist", params)
+
+
+async def create_or_replace_playlist(name: str, song_ids: list[str]) -> dict:
+    """Create a playlist or replace its tracks if a playlist with ``name`` exists.
+
+    Batches ``songId`` additions in chunks of 40 so query strings stay compact.
+    Returns ``{"id": ..., "name": ..., "created": bool, "song_count": int}``.
+    """
+    clean_ids = [str(s) for s in song_ids if s]
+    chunk_size = 40
+    existing_id: str | None = None
+    for pl in await get_playlists():
+        if (pl.get("name") or "").strip() == name.strip():
+            existing_id = str(pl.get("id") or "")
+            break
+
+    if existing_id:
+        detail = await get_playlist(existing_id)
+        entries = detail.get("entry") or []
+        if isinstance(entries, dict):
+            entries = [entries]
+        if entries:
+            await update_playlist(
+                existing_id,
+                song_indices_to_remove=list(range(len(entries))),
+            )
+        for i in range(0, len(clean_ids), chunk_size):
+            await update_playlist(existing_id, song_ids_to_add=clean_ids[i:i + chunk_size])
+        return {"id": existing_id, "name": name, "created": False, "song_count": len(clean_ids)}
+
+    first_batch = clean_ids[:chunk_size]
+    created = await create_playlist(name, first_batch)
+    pid = str(created.get("id") or "")
+    if pid and len(clean_ids) > chunk_size:
+        for i in range(chunk_size, len(clean_ids), chunk_size):
+            await update_playlist(pid, song_ids_to_add=clean_ids[i:i + chunk_size])
+    return {"id": pid, "name": name, "created": True, "song_count": len(clean_ids)}
+
+
+async def get_album_list2(list_type: str = "frequent", size: int = 20) -> list[dict]:
+    """Return albums from Subsonic ``getAlbumList2`` (e.g. frequent, recent, newest)."""
+    root = await _api_json("rest/getAlbumList2", {"type": list_type, "size": str(size)})
+    albums = root.get("albumList2", {}).get("album", [])
+    if isinstance(albums, dict):
+        albums = [albums]
+    return [a for a in albums if isinstance(a, dict)]
 
 
 async def get_starred() -> dict:

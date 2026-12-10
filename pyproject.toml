@@ -12,6 +12,7 @@ dependencies = [
     "aiohttp>=3.14",
     "mutagen>=1.47",
     "python-dotenv>=1.0",
+    "pillow>=11.0",
 ]
 
 [project.optional-dependencies]

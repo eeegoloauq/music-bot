@@ -9,7 +9,21 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from flows import backup, common, hygiene as hygiene_flow, library_actions, radar as radar_flow, retag, downloads, catalog, soulseek_chat, uploads as upload_flow, wishlist
+from flows import (
+    backup,
+    catalog,
+    common,
+    downloads,
+    hygiene as hygiene_flow,
+    library_actions,
+    radar as radar_flow,
+    recommendations as rec_flow,
+    retag,
+    soulseek_chat,
+    stats as stats_flow,
+    uploads as upload_flow,
+    wishlist,
+)
 from inline import _DELETE_PREFIX
 import config
 import navidrome
@@ -101,11 +115,11 @@ def _help_text(bot_username: str) -> str:
         "<b>Menu</b>\n"
         "/library — browse &amp; edit albums\n"
         "/releases — new releases\n"
-        "/stats — library size\n"
+        "/stats — listening stats &amp; Rewind\n"
         "/upload — upload &amp; pending imports\n"
         "/settings — providers, status &amp; tools\n\n"
         "<b>Shortcuts</b>\n"
-        "/status · /scan · /cleanup · /retag · /maintain · /backup · /provider"
+        "/discover · /ask · /status · /scan · /cleanup · /retag · /maintain · /backup · /provider"
     )
 
 
@@ -348,6 +362,12 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
     if action == "chat":
         await soulseek_chat.cmd_chat(update, context, back_cb="settings:providers")
         return
+    if action == "stats":
+        await stats_flow.cmd_stats(update, context, from_settings=True)
+        return
+    if action == "discover":
+        await rec_flow.cmd_discover(update, context, back_cb="settings:library")
+        return
 
 
 async def _run_scan(message):
@@ -431,14 +451,7 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 @common.authorized
 async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    stats = await asyncio.to_thread(library_actions._collect_stats)
-    size_gb = stats["bytes"] / (1024 ** 3)
-    await update.message.reply_text(
-        f"Artists: {stats['artists']}\n"
-        f"Albums: {stats['albums']}\n"
-        f"Tracks: {stats['tracks']}\n"
-        f"Size: {size_gb:.1f} GB",
-    )
+    await stats_flow.cmd_stats(update, context)
 
 
 @common.authorized
