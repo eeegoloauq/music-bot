@@ -20,8 +20,9 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from flows import common, downloads, handlers, library_actions, soulseek_chat
+from flows import common, downloads, handlers, library_actions, retag, soulseek_chat
 from flows import uploads as upload_flow
+import inline
 from inline import handle_inline_query, handle_share_callback
 import config
 import journal
@@ -74,19 +75,12 @@ async def _periodic_orphan_cleanup() -> None:
 
 async def _post_init(app: Application) -> None:
     commands = [
-        BotCommand("status", "Active downloads and services"),
-        BotCommand("scan", "Rescan Navidrome library"),
-        BotCommand("stats", "Library size"),
         BotCommand("library", "Browse and edit albums"),
-        BotCommand("cleanup", "Remove audio-less release folders"),
+        BotCommand("releases", "New releases"),
+        BotCommand("stats", "Library size"),
         BotCommand("upload", "Upload page and pending imports"),
-        BotCommand("retag", "Refresh all tags"),
-        BotCommand("help", "Quick reference"),
+        BotCommand("settings", "Status, providers and tools"),
     ]
-    if providers.configured():
-        commands.insert(5, BotCommand("chat", "Soulseek PM forwarding"))
-    if providers.sharing_enabled():
-        commands.append(BotCommand("sharescan", "Trigger Soulseek share rescan"))
     await app.bot.set_my_commands(commands)
     # Reclaim space from prior failed sessions — partial files left in
     # the slskd staging dir would otherwise pile up forever. Async so the
@@ -117,6 +111,8 @@ async def _post_init(app: Application) -> None:
             await uploads.watch_loop(_on_upload)
 
         common._spawn_background(_watch_uploads())
+    if config.ALLOWED_USERS and config.NAVI_LOGIN and config.NAVI_PASS:
+        common._spawn_background(inline.precache_now_playing_loop(app.bot))
     # One-page upload site feeding the same watched folder (off unless
     # UPLOAD_HTTP_PORT is set).
     if config.UPLOAD_HTTP_PORT:
@@ -156,11 +152,15 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("chat", soulseek_chat.cmd_chat))
     app.add_handler(CommandHandler("retag", handlers.cmd_retag))
     app.add_handler(CommandHandler("library", handlers.cmd_library))
+    app.add_handler(CommandHandler("releases", handlers.cmd_releases))
+    app.add_handler(CommandHandler("settings", handlers.cmd_settings))
     app.add_handler(CommandHandler("maintain", handlers.cmd_maintain))
+    app.add_handler(CallbackQueryHandler(handlers._handle_settings_callback, pattern=r"^settings:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_maintenance_callback,
                                         pattern=r"^maintain:(titles|genres|lyrics|artwork|preview|close):[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(handlers._handle_album_callback, pattern=r"^album:(open|preview|maintain):"))
     app.add_handler(CallbackQueryHandler(handlers._handle_retag_callback, pattern=r"^retag:(confirm|stop):"))
+    app.add_handler(CallbackQueryHandler(retag._handle_undo_callback, pattern=r"^undo:[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.list_pending, pattern=r"^uploads:pending$"))
     app.add_handler(CommandHandler("import", upload_flow._upload_choices.manual))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.callback, pattern=r"^import:(original|match):[a-f0-9]{12}$"))

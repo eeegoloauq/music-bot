@@ -649,6 +649,7 @@ def _apply_album_sync(plan: AlbumPlan) -> tuple[int, int]:
         new_folder = _resolve_dir_canonical(artist_dir_path, plan.canonical_album_dir)
         if new_folder != folder:
             folder = new_folder
+    plan.applied_folder = folder
 
     files = _list_audio_files(folder)
     fresh_tracks = plan.fresh_meta.get("tracks") or []

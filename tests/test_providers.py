@@ -225,7 +225,7 @@ async def run():
 asyncio.run(run())
 assert len(started) == 1, started
 commands = app.bot.set_my_commands.call_args.args[0]
-assert "status" in [c.command for c in commands]
+assert [c.command for c in commands] == ["library", "releases", "stats", "upload", "settings"]
 assert "sharescan" not in [c.command for c in commands]
 assert "chat" not in [c.command for c in commands]
 '''

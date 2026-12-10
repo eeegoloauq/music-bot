@@ -223,11 +223,15 @@ async def test_audio_search_uploads_only_after_selection_and_checks_owner(monkey
     monkeypatch.setattr(inline, "_get_share_url", shares)
     update = SimpleNamespace(effective_user=SimpleNamespace(id=1),
                              inline_query=SimpleNamespace(answer=AsyncMock()))
-    await inline._inline_audio_search(update, "Artist")
+    await inline._inline_lib_search(update, "Artist")
     upload.assert_not_awaited()
     shares.assert_not_awaited()
     article = update.inline_query.answer.call_args.args[0][0]
-    token = article.reply_markup.inline_keyboard[0][0].switch_inline_query_current_chat.split()[1]
+    send_btn = next(
+        b for b in article.reply_markup.inline_keyboard[0]
+        if b.switch_inline_query_current_chat
+    )
+    token = send_btn.switch_inline_query_current_chat.split()[1]
     update.effective_user.id = 2
     await inline._inline_selected_audio(update, None, token)
     upload.assert_not_awaited()

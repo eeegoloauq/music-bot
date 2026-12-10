@@ -21,6 +21,7 @@ import mutagen
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 
+import config
 from config import ALLOWED_USERS, MUSIC_DIR, NAVI_PUBLIC_URL
 from library.files import AUDIO_EXTS as _AUDIO_EXTS, _title_from_filename
 import metadata
@@ -345,16 +346,25 @@ async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
         _upload_events.pop(song_id, None)
 
 
+_HINT_BUTTON_TEXT = "s <query> library · del <query> · type to search"
+_INLINE_AUDIO_WAIT_SECS = 4.0
+PRECACHE_POLL_SECS = 15
+
+
+def _hint_button() -> InlineQueryResultsButton:
+    return InlineQueryResultsButton(
+        text=_HINT_BUTTON_TEXT,
+        start_parameter="help",
+    )
+
+
 async def _inline_hint(update: Update):
     """Show help button above empty results for empty/short queries."""
     await update.inline_query.answer(
         [],
         cache_time=30,
         is_personal=True,
-        button=InlineQueryResultsButton(
-            text="np  s  l  lib  del — or type to search",
-            start_parameter="help",
-        ),
+        button=_hint_button(),
     )
 
 
@@ -482,9 +492,8 @@ async def _inline_search(update: Update, query: str):
     )
 
 
-async def _inline_lyrics(update: Update, playing: list[dict]):
-    """Show lyrics for the currently playing track."""
-    entry = playing[0]
+async def _build_lyrics_result(entry: dict) -> InlineQueryResultArticle | None:
+    """Build a 1-tap lyrics inline result for a track, or None if unavailable."""
     lyrics_text = None
 
     # Try reading from local file first
@@ -504,24 +513,126 @@ async def _inline_lyrics(update: Update, playing: list[dict]):
         except Exception:
             pass
 
-    if lyrics_text:
-        # Strip LRC timestamps for display
-        plain = re.sub(r"^\[\d+:\d+\.\d+\]\s*", "", lyrics_text, flags=re.MULTILINE).strip()
-        # Telegram inline message content limit is 4096 chars
-        if len(plain) > 4000:
-            plain = plain[:4000] + "\n..."
-        await update.inline_query.answer([
-            InlineQueryResultArticle(
-                id=str(uuid4()),
-                title=f"Lyrics: {entry['title']}",
-                description=f"{entry['artist']} — {plain[:100]}",
-                input_message_content=InputTextMessageContent(
-                    f"{entry['artist']} — {entry['title']}\n\n{plain}",
-                ),
-            )
-        ], cache_time=10, is_personal=True)
+    if not lyrics_text:
+        return None
+
+    # Strip LRC timestamps for display
+    plain = re.sub(r"^\[\d+:\d+\.\d+\]\s*", "", lyrics_text, flags=re.MULTILINE).strip()
+    # Telegram inline message content limit is 4096 chars
+    if len(plain) > 4000:
+        plain = plain[:4000] + "\n..."
+    return InlineQueryResultArticle(
+        id=str(uuid4()),
+        title=f"📝 Lyrics: {entry['title']}",
+        description=f"{entry['artist']} — {plain[:100]}",
+        input_message_content=InputTextMessageContent(
+            f"{entry['artist']} — {entry['title']}\n\n{plain}",
+        ),
+    )
+
+
+async def _build_share_result(entry: dict) -> InlineQueryResultArticle | None:
+    """Build a 1-tap share link inline result for the currently playing track."""
+    if not NAVI_PUBLIC_URL:
+        return None
+    desc = f"{entry['artist']} — {entry['title']}"
+    share_url = await _get_share_url(entry["songId"], desc)
+    if not share_url:
+        return None
+
+    # Cover URL: read any audio file in the album dir, parse album ID from comment tag
+    cover_url = None
+    if entry.get("path"):
+        album_dir = os.path.join(MUSIC_DIR, os.path.dirname(entry["path"]))
+        album_id = await asyncio.to_thread(_find_album_id_in_dir, album_dir)
+        if album_id:
+            try:
+                cover_url = await metadata.fetch_cover_url(album_id) or None
+            except Exception:
+                pass
+
+    return InlineQueryResultArticle(
+        id=str(uuid4()),
+        title=f"🔗 Share: {entry['title']}",
+        description=f"{entry['artist']} — {entry.get('album', '')}",
+        thumbnail_url=cover_url,
+        thumbnail_width=320,
+        thumbnail_height=320,
+        input_message_content=InputTextMessageContent(
+            f"{entry['artist']} — {entry['title']}\n{share_url}",
+        ),
+    )
+
+
+def _audio_fallback_result(user_id: int, entry: dict) -> InlineQueryResultArticle:
+    """Fallback article when audio is still transcoding/uploading in the background."""
+    token = uuid4().hex[:16]
+    _cache_set(_audio_choices, token, (user_id, entry))
+    return InlineQueryResultArticle(
+        id=token,
+        title=f"▶️ {entry['title']}",
+        description=f"{entry['artist']} — {entry.get('album', '')} · tap to send audio",
+        input_message_content=InputTextMessageContent(
+            f"{entry['artist']} — {entry['title']}",
+        ),
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton(
+                "🎵 Send audio",
+                switch_inline_query_current_chat=f"send {token}",
+            ),
+        ]]),
+    )
+
+
+async def _inline_now_playing_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Empty `@bot ` query: surface 1-tap audio, share link, and lyrics for now-playing."""
+    playing = await _get_now_playing_cached()
+    if not playing:
+        return await _inline_hint(update)
+
+    entry = playing[0]
+    user_id = update.effective_user.id
+    song_id = entry["songId"]
+
+    async def _get_audio() -> str | None:
+        if song_id in _file_id_cache:
+            _file_id_cache.move_to_end(song_id)
+            return _file_id_cache[song_id]
+        if context is None or not getattr(context, "bot", None):
+            return None
+        task = asyncio.create_task(_ensure_cached(context.bot, user_id, entry))
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout=_INLINE_AUDIO_WAIT_SECS)
+        except asyncio.TimeoutError:
+            return None
+
+    audio_res, share_res, lyrics_res = await asyncio.gather(
+        _get_audio(),
+        _build_share_result(entry),
+        _build_lyrics_result(entry),
+        return_exceptions=True,
+    )
+
+    results = []
+    if isinstance(audio_res, str) and audio_res:
+        results.append(InlineQueryResultCachedAudio(
+            id=str(uuid4()),
+            audio_file_id=audio_res,
+        ))
     else:
-        await update.inline_query.answer([], cache_time=10, is_personal=True)
+        results.append(_audio_fallback_result(user_id, entry))
+
+    if isinstance(share_res, InlineQueryResultArticle):
+        results.append(share_res)
+    if isinstance(lyrics_res, InlineQueryResultArticle):
+        results.append(lyrics_res)
+
+    await update.inline_query.answer(
+        results,
+        cache_time=3,
+        is_personal=True,
+        button=_hint_button(),
+    )
 
 
 def _share_button(user_id: int, entry_id: str, label: str) -> InlineKeyboardMarkup | None:
@@ -533,6 +644,26 @@ def _share_button(user_id: int, entry_id: str, label: str) -> InlineKeyboardMark
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("🔗 Share link", callback_data=f"share:{token}"),
     ]])
+
+
+def _song_action_buttons(user_id: int, song: dict, label: str) -> InlineKeyboardMarkup | None:
+    """Attach on-demand share and send-audio buttons for a library track."""
+    song_id = song.get("id", "")
+    if not song_id:
+        return None
+    row = []
+    if NAVI_PUBLIC_URL:
+        share_token = uuid4().hex[:16]
+        _cache_set(_share_choices, share_token, (user_id, song_id, label))
+        row.append(InlineKeyboardButton("🔗 Share link", callback_data=f"share:{share_token}"))
+    audio_token = uuid4().hex[:16]
+    entry = dict(song, songId=song_id, coverArtId=song.get("coverArt", ""))
+    _cache_set(_audio_choices, audio_token, (user_id, entry))
+    row.append(InlineKeyboardButton(
+        "🎵 Send audio",
+        switch_inline_query_current_chat=f"send {audio_token}",
+    ))
+    return InlineKeyboardMarkup([row]) if row else None
 
 
 async def handle_share_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -562,7 +693,7 @@ async def handle_share_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 async def _inline_lib_search(update: Update, query: str):
-    """Search Navidrome library read-only; share links are created only on demand."""
+    """Search Navidrome library read-only; share links and audio uploads happen on demand."""
     try:
         search_result = await navidrome.search(query)
     except Exception as e:
@@ -598,57 +729,20 @@ async def _inline_lib_search(update: Update, query: str):
         ))
 
     for song in songs:
-        song_id = song.get("id", "")
         label = f"{song.get('artist', '')} — {song.get('title', '')}"
         results.append(_track_result(
             song.get("title", "Unknown"), song.get("artist", ""),
             song.get("album", ""), song.get("duration", 0),
             cover_urls.get(song.get("albumId", "")), label,
-            reply_markup=_share_button(user_id, song_id, label),
+            reply_markup=_song_action_buttons(user_id, song, label),
         ))
 
     await update.inline_query.answer(results, cache_time=15, is_personal=True)
 
 
-async def _inline_share(update: Update, playing: list[dict]):
-    """Send share links for now-playing tracks with cover art."""
-    entry = playing[0]
-    desc = f"{entry['artist']} — {entry['title']}"
-    share_url = await _get_share_url(entry["songId"], desc)
-    if not share_url:
-        await update.inline_query.answer([], cache_time=5, is_personal=True)
-        return
-
-    # Cover URL: read any audio file in the album dir, parse album ID from comment tag
-    cover_url = None
-    if entry.get("path"):
-        # path from Navidrome may not match disk filename, but parent dir is reliable
-        album_dir = os.path.join(MUSIC_DIR, os.path.dirname(entry["path"]))
-        album_id = await asyncio.to_thread(_find_album_id_in_dir, album_dir)
-        if album_id:
-            try:
-                cover_url = await metadata.fetch_cover_url(album_id) or None
-            except Exception:
-                pass
-
-    result = InlineQueryResultArticle(
-        id=str(uuid4()),
-        title=entry["title"],
-        description=f"{entry['artist']} — {entry['album']}",
-        thumbnail_url=cover_url,
-        thumbnail_width=320,
-        thumbnail_height=320,
-        input_message_content=InputTextMessageContent(
-            f"{entry['artist']} — {entry['title']}\n{share_url}",
-        ),
-    )
-    logger.info("Share inline: cover_url=%s", cover_url)
-    await update.inline_query.answer([result], cache_time=5, is_personal=True)
-
-
 async def _inline_now_playing(update: Update, context: ContextTypes.DEFAULT_TYPE,
                                playing: list[dict]):
-    """Stream and send now-playing tracks as cached audio."""
+    """Stream and send a track as cached audio."""
     user_id = update.effective_user.id
     entry = playing[0]
     song_id = entry["songId"]
@@ -676,37 +770,48 @@ async def _inline_now_playing(update: Update, context: ContextTypes.DEFAULT_TYPE
         await update.inline_query.answer([], cache_time=5, is_personal=True)
 
 
-async def _inline_audio_search(update: Update, query: str):
-    """Select a library track before requesting its audio from Navidrome."""
-    try:
-        found = await navidrome.search(query, album_count=0, song_count=20)
-    except Exception as exc:
-        logger.warning("Library audio search failed: %s", exc)
-        return await update.inline_query.answer([], cache_time=5, is_personal=True)
-    results = []
-    for song in found.get("song") or []:
-        if not isinstance(song, dict) or not song.get("id"):
-            continue
-        token = uuid4().hex[:16]
-        entry = dict(song, songId=song["id"], coverArtId=song.get("coverArt", ""))
-        _cache_set(_audio_choices, token, (update.effective_user.id, entry))
-        results.append(InlineQueryResultArticle(
-            id=token,
-            title=song.get("title", "Unknown"),
-            description=f"{song.get('artist', '')} — {song.get('album', '')} · select to send audio",
-            input_message_content=InputTextMessageContent(
-                f"{song.get('artist', '')} — {song.get('title', '')}"),
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                "Send audio here", switch_inline_query_current_chat=f"send {token}")]]),
-        ))
-    await update.inline_query.answer(results, cache_time=0, is_personal=True)
-
-
 async def _inline_selected_audio(update: Update, context, token: str):
     choice = _audio_choices.get(token)
     if choice is None or choice[0] != update.effective_user.id:
         return await update.inline_query.answer([], cache_time=0, is_personal=True)
     await _inline_now_playing(update, context, [choice[1]])
+
+
+async def precache_now_playing_once(bot) -> bool:
+    """Warm `_file_id_cache` for the currently playing Navidrome track.
+
+    Returns True if a new file_id was cached on this tick.
+    """
+    if not config.ALLOWED_USERS or not config.NAVI_LOGIN or not config.NAVI_PASS:
+        return False
+    try:
+        playing = await navidrome.get_now_playing()
+    except Exception:
+        return False
+    if not playing:
+        return False
+    entry = playing[0]
+    song_id = entry.get("songId")
+    if not song_id or song_id in _file_id_cache or song_id in _upload_events:
+        return False
+    now = time.monotonic()
+    if song_id in _upload_failed and (now - _upload_failed[song_id]) < _UPLOAD_FAILED_TTL:
+        return False
+    owner_id = next(iter(config.ALLOWED_USERS))
+    file_id = await _ensure_cached(bot, owner_id, entry)
+    return bool(file_id)
+
+
+async def precache_now_playing_loop(bot, interval: float = PRECACHE_POLL_SECS) -> None:
+    """Background poller that pre-caches Telegram file_id for the active track."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await precache_now_playing_once(bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.debug("Now-playing precache tick failed", exc_info=True)
 
 
 async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -719,47 +824,24 @@ async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     if query_lower.startswith("send "):
         return await _inline_selected_audio(update, context, query[5:].strip())
-    if query_lower == "audio" or query_lower.startswith("audio "):
-        term = query[5:].strip()
-        if len(term) >= 2:
-            return await _inline_audio_search(update, term)
-        return await update.inline_query.answer([], cache_time=0, is_personal=True)
 
     # Prefix modes (space-delimited, checked first)
     if query_lower == "del" or query_lower.startswith("del "):
         return await _inline_delete(update, query[3:].strip())
 
-    if query_lower.startswith("lib "):
-        lib_query = query[4:].strip()
+    if query_lower.startswith("s "):
+        lib_query = query[2:].strip()
         if len(lib_query) >= 2:
             return await _inline_lib_search(update, lib_query)
         return await update.inline_query.answer([], cache_time=3, is_personal=True)
 
-    # Short exact keywords (1-2 chars, never collide with 3+ char search)
-    if query_lower == "np":
-        return await _np_or_share_or_lyrics(update, context, "np")
-    if query_lower == "s":
-        return await _np_or_share_or_lyrics(update, context, "share")
-    if query_lower == "l":
-        return await _np_or_share_or_lyrics(update, context, "lyrics")
+    # Empty query: 1-tap actions for currently playing Navidrome track (or hint)
+    if not query:
+        return await _inline_now_playing_menu(update, context)
 
     # 3+ chars = full Deezer search
     if len(query) >= 3:
         return await _inline_search(update, query)
 
-    # Empty or 1-2 chars with no keyword match = hint
+    # 1-2 chars with no prefix match = hint
     return await _inline_hint(update)
-
-
-async def _np_or_share_or_lyrics(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: str):
-    """Dispatch np/share/lyrics modes — all need Navidrome now-playing data."""
-    playing = await _get_now_playing_cached()
-    if not playing:
-        return await update.inline_query.answer([], cache_time=3, is_personal=True)
-    playing = playing[:1]
-
-    if mode == "share":
-        return await _inline_share(update, playing)
-    if mode == "lyrics":
-        return await _inline_lyrics(update, playing)
-    return await _inline_now_playing(update, context, playing)

@@ -246,8 +246,9 @@ async def cmd_cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if user_id not in config.ALLOWED_USERS:
         return
     folders = await asyncio.to_thread(find_audioless_releases, config.MUSIC_DIR)
+    msg = getattr(update, "effective_message", None) or update.message
     if not folders:
-        await update.message.reply_text("No audio-less release folders found.")
+        await msg.reply_text("No audio-less release folders found.")
         return
 
     rels = [os.path.relpath(p, config.MUSIC_DIR) for p in folders]
@@ -256,7 +257,7 @@ async def cmd_cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     shown = "\n".join(f"• {r}" for r in rels[:20])
     more = f"\n+{len(rels) - 20} more" if len(rels) > 20 else ""
-    await update.message.reply_text(
+    await msg.reply_text(
         f"Audio-less release folders ({len(rels)}):\n{shown}{more}",
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton(f"🗑 Delete {len(rels)}", callback_data=f"cleanup:yes:{cid}"),

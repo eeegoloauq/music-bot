@@ -70,15 +70,12 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def _inline_shortcuts() -> InlineKeyboardMarkup:
-    """Compact inline mode shortcuts — two clean rows of three."""
+    """Compact inline mode shortcuts — one clean row of three."""
     b = InlineKeyboardButton
     return InlineKeyboardMarkup([
         [b("🔎 Search", switch_inline_query_current_chat=""),
-         b("📚 Library", switch_inline_query_current_chat="lib "),
+         b("📚 Library", switch_inline_query_current_chat="s "),
          b("🗑 Delete", switch_inline_query_current_chat="del ")],
-        [b("▶️ Playing", switch_inline_query_current_chat="np"),
-         b("📝 Lyrics", switch_inline_query_current_chat="l"),
-         b("🔗 Share", switch_inline_query_current_chat="s")],
     ])
 
 
@@ -92,48 +89,247 @@ def _chat_shortcuts(update: Update) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-@common.authorized
-async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    bot_me = await context.bot.get_me()
-    await update.message.reply_text(
+def _help_text(bot_username: str) -> str:
+    return (
         "<b>Links</b>\n"
         "Paste any music URL (add <code>re</code> to force).\n\n"
-        f"<b>Inline</b> (<code>@{bot_me.username} …</code>)\n"
-        "<code>query</code> — search Deezer\n"
-        "<code>lib …</code> — library\n"
-        "<code>audio …</code> — send library audio\n"
+        f"<b>Inline</b> (<code>@{bot_username} …</code>)\n"
+        "<code>(empty)</code> — now playing: audio, share, lyrics\n"
+        "<code>s …</code> — search local library\n"
         "<code>del …</code> — delete track or album\n"
-        "<code>np</code> — now playing\n"
-        "<code>l</code> — lyrics\n"
-        "<code>s</code> — share link\n\n"
-        "<b>Commands</b>\n"
-        "/status — downloads &amp; services\n"
-        "/scan — rescan Navidrome\n"
-        "/stats — library size\n"
+        "<code>query</code> — search Deezer to download\n\n"
+        "<b>Menu</b>\n"
         "/library — browse &amp; edit albums\n"
-        "/cleanup — remove empty folders\n"
-        "/chat — Soulseek PMs\n"
+        "/releases — new releases\n"
+        "/stats — library size\n"
         "/upload — upload &amp; pending imports\n"
-        "/retag — refresh all tags",
-        parse_mode="HTML",
+        "/settings — providers, status &amp; tools\n\n"
+        "<b>Shortcuts</b>\n"
+        "/status · /scan · /cleanup · /retag · /maintain · /provider"
     )
 
 
 @common.authorized
-async def cmd_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    bot_me = await context.bot.get_me()
+    await update.message.reply_text(_help_text(bot_me.username), parse_mode="HTML")
+
+
+async def _status_summary_html() -> str:
+    runs = list(common._active_runs.values())
+    if runs:
+        kinds = ", ".join(r.kind for r in runs)
+        runs_line = f"{len(runs)} active ({kinds})"
+    else:
+        runs_line = "idle"
+
+    prov = await providers.check()
+    cooldown = providers.search_cooldown_remaining()
+    prov_line = prov.state
+    if cooldown >= 1:
+        prov_line += f" (search cooldown {int(cooldown)}s)"
+
     if not config.NAVI_LOGIN or not config.NAVI_PASS:
-        await update.message.reply_text("Navidrome scan not configured (NAVIDROME_USER/NAVIDROME_PASS not set).")
+        navi_line = "not configured"
+    else:
+        try:
+            scan = await navidrome.get_scan_status()
+            if scan.get("scanning"):
+                cnt = scan.get("count")
+                navi_line = f"scanning ({cnt} tracks)" if isinstance(cnt, int) else "scanning"
+            else:
+                navi_line = "ok"
+        except navidrome.NavidromeAuthError:
+            navi_line = "auth error"
+        except Exception:
+            navi_line = "unreachable"
+
+    return "\n".join([
+        f"<b>Downloads:</b> {runs_line}",
+        f"<b>Soulseek:</b> {prov_line}",
+        f"<b>Navidrome:</b> {navi_line}",
+    ])
+
+
+def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, InlineKeyboardMarkup]:
+    state_icon = {
+        "ready": "🟢",
+        "unavailable": "🟡",
+        "misconfigured": "🔴",
+        "disabled": "⚪",
+    }.get(info.status.state, "⚪")
+    lines = [
+        f"<b>Providers</b> · {state_icon} {info.status.state}",
+        f"<b>Backend:</b> {info.provider_name}",
+        f"<b>Fallback:</b> {info.fallback_mode}",
+    ]
+    if info.status.ready:
+        if info.shared_files is not None:
+            dirs_part = f" across {info.shared_dirs} folders" if info.shared_dirs is not None else ""
+            lines.append(f"<b>Shares:</b> {info.shared_files} files{dirs_part}")
+        else:
+            lines.append(f"<b>Share rescan:</b> {'enabled' if info.sharing_enabled else 'disabled'}")
+        if info.active_downloads is not None or info.active_uploads is not None:
+            dl = info.active_downloads if info.active_downloads is not None else "?"
+            ul = info.active_uploads if info.active_uploads is not None else "?"
+            lines.append(f"<b>Active transfers:</b> {dl} down · {ul} up")
+        if info.search_cooldown_secs >= 1:
+            lines.append(f"<b>Search cooldown:</b> {int(info.search_cooldown_secs)}s")
+    else:
+        lines.append("")
+        lines.append(info.status.message)
+        if info.status.state == "disabled":
+            lines.append(
+                "Music Bot works standalone with local uploads. To enable Soulseek downloads, "
+                f'follow the <a href="{common._PROVIDER_GUIDE}">provider setup guide</a>.'
+            )
+        elif info.status.state == "misconfigured":
+            lines.append(
+                f'Check your provider configuration in the <a href="{common._PROVIDER_GUIDE}">setup guide</a>.'
+            )
+
+    rows = [
+        [
+            InlineKeyboardButton("🔄 Refresh", callback_data="settings:providers"),
+            InlineKeyboardButton("← Back", callback_data="settings:home"),
+        ],
+    ]
+    if info.status.ready and info.sharing_enabled:
+        rows.insert(0, [InlineKeyboardButton("📤 Rescan shares", callback_data="settings:sharescan")])
+    elif not info.status.ready:
+        rows.insert(0, [
+            common._import_button(),
+            InlineKeyboardButton("📖 Setup docs", url=common._PROVIDER_GUIDE),
+        ])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+def _settings_home_markup() -> InlineKeyboardMarkup:
+    b = InlineKeyboardButton
+    rows = [
+        [b("🔌 Providers", callback_data="settings:providers"),
+         b("📊 Status", callback_data="settings:status")],
+        [b("🔄 Rescan Navidrome", callback_data="settings:scan"),
+         b("🧹 Cleanup", callback_data="settings:cleanup")],
+        [b("🏷 Retag all", callback_data="settings:retag"),
+         b("🛠 Maintain fields", callback_data="settings:maintain")],
+    ]
+    extra = []
+    if providers.configured():
+        extra.append(b("💬 Soulseek PMs", callback_data="settings:chat"))
+    if providers.sharing_enabled():
+        extra.append(b("📤 Share rescan", callback_data="settings:sharescan"))
+    if extra:
+        rows.append(extra)
+    rows.append([b("❓ Help", callback_data="settings:help")])
+    return InlineKeyboardMarkup(rows)
+
+
+@common.authorized
+async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    summary = await _status_summary_html()
+    await update.message.reply_text(
+        f"<b>Settings &amp; Tools</b>\n\n{summary}",
+        parse_mode="HTML",
+        reply_markup=_settings_home_markup(),
+    )
+
+
+@common.authorized
+async def cmd_releases(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "<b>Releases</b>\n\n"
+        "Release Friday radar is coming in a future update.\n"
+        "Paste any music link to download now, or search inline.",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔎 Search Deezer", switch_inline_query_current_chat=""),
+        ]]),
+    )
+
+
+@common.authorized
+async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    action = query.data.split(":", 1)[1] if ":" in query.data else ""
+    await query.answer()
+
+    if action == "home":
+        summary = await _status_summary_html()
+        await query.edit_message_text(
+            f"<b>Settings &amp; Tools</b>\n\n{summary}",
+            parse_mode="HTML",
+            reply_markup=_settings_home_markup(),
+        )
+        return
+    if action == "providers":
+        info = await providers.details()
+        text, markup = _format_provider_details(info)
+        await query.edit_message_text(
+            text,
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+            reply_markup=markup,
+        )
+        return
+    if action == "status":
+        summary = await _status_summary_html()
+        await query.edit_message_text(
+            f"<b>Status</b>\n\n{summary}",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🔄 Refresh", callback_data="settings:status"),
+                InlineKeyboardButton("← Back", callback_data="settings:home"),
+            ]]),
+        )
+        return
+    if action == "help":
+        bot_me = await context.bot.get_me()
+        await query.edit_message_text(
+            _help_text(bot_me.username),
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("← Back", callback_data="settings:home"),
+            ]]),
+        )
+        return
+    if action == "scan":
+        await _run_scan(query.message)
+        return
+    if action == "sharescan":
+        note = await library_actions._trigger_scan(slskd_mode="immediate")
+        await query.message.reply_text(note)
+        return
+    if action == "cleanup":
+        await library_actions.cmd_cleanup(update, context)
+        return
+    if action == "retag":
+        await retag._retag_command(update, [])
+        return
+    if action == "maintain":
+        await retag._show_maintenance_picker(update, context)
+        return
+    if action == "chat":
+        await soulseek_chat.cmd_chat(update, context)
+        return
+
+
+async def _run_scan(message):
+    if not config.NAVI_LOGIN or not config.NAVI_PASS:
+        await message.reply_text("Navidrome scan not configured (NAVIDROME_USER/NAVIDROME_PASS not set).")
         return
     try:
         await navidrome.start_scan()
     except navidrome.NavidromeAuthError:
-        await update.message.reply_text("✖ Navidrome scan failed: wrong credentials.")
+        await message.reply_text("✖ Navidrome scan failed: wrong credentials.")
         return
     except Exception as e:
-        await update.message.reply_text(f"✖ Navidrome scan failed: {common._short(e)}")
+        await message.reply_text(f"✖ Navidrome scan failed: {common._short(e)}")
         return
 
-    status_msg = await update.message.reply_text("Navidrome scan requested…")
+    status_msg = await message.reply_text("Navidrome scan requested…")
 
     async def _track():
         try:
@@ -164,6 +360,11 @@ async def cmd_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 @common.authorized
+async def cmd_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _run_scan(update.message)
+
+
+@common.authorized
 async def cmd_share_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     note = await library_actions._trigger_scan(slskd_mode="immediate")
     await update.message.reply_text(note)
@@ -191,40 +392,7 @@ async def cmd_upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 @common.authorized
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    runs = list(common._active_runs.values())
-    if runs:
-        kinds = ", ".join(r.kind for r in runs)
-        runs_line = f"{len(runs)} active ({kinds})"
-    else:
-        runs_line = "idle"
-
-    prov = await providers.check()
-    cooldown = providers.search_cooldown_remaining()
-    prov_line = prov.state
-    if cooldown >= 1:
-        prov_line += f" (search cooldown {int(cooldown)}s)"
-
-    if not config.NAVI_LOGIN or not config.NAVI_PASS:
-        navi_line = "not configured"
-    else:
-        try:
-            scan = await navidrome.get_scan_status()
-            if scan.get("scanning"):
-                cnt = scan.get("count")
-                navi_line = f"scanning ({cnt} tracks)" if isinstance(cnt, int) else "scanning"
-            else:
-                navi_line = "ok"
-        except navidrome.NavidromeAuthError:
-            navi_line = "auth error"
-        except Exception:
-            navi_line = "unreachable"
-
-    lines = [
-        f"<b>Downloads:</b> {runs_line}",
-        f"<b>Soulseek:</b> {prov_line}",
-        f"<b>Navidrome:</b> {navi_line}",
-    ]
-    await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+    await update.message.reply_text(await _status_summary_html(), parse_mode="HTML")
 
 
 @common.authorized

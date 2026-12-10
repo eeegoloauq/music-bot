@@ -30,6 +30,19 @@ class ProviderStatus:
         return self.state == "ready"
 
 
+@dataclass(frozen=True)
+class ProviderDetails:
+    status: ProviderStatus
+    provider_name: str
+    sharing_enabled: bool
+    shared_files: int | None = None
+    shared_dirs: int | None = None
+    active_downloads: int | None = None
+    active_uploads: int | None = None
+    search_cooldown_secs: float = 0.0
+    fallback_mode: str = "manual import"
+
+
 def configured() -> bool:
     return DOWNLOAD_PROVIDER == "soulseek" and bool(SLSKD_HOST)
 
@@ -61,6 +74,105 @@ async def check() -> ProviderStatus:
     except (aiohttp.ClientError, TimeoutError, ValueError):
         return ProviderStatus("unavailable", "The download provider is unavailable.")
     return ProviderStatus("ready", "Soulseek is ready.")
+
+
+def _count_active_transfers(payload) -> int:
+    """Count non-completed transfers in slskd /api/v0/transfers/* payloads."""
+    if not isinstance(payload, list):
+        return 0
+    total = 0
+    for user_entry in payload:
+        if not isinstance(user_entry, dict):
+            continue
+        for directory in user_entry.get("directories") or []:
+            if not isinstance(directory, dict):
+                continue
+            for transfer in directory.get("files") or []:
+                if not isinstance(transfer, dict):
+                    continue
+                state = str(transfer.get("state") or "")
+                if not state.startswith("Completed"):
+                    total += 1
+    return total
+
+
+def _count_shares(payload) -> tuple[int, int]:
+    """Return (dirs, files) from slskd /api/v0/shares payload."""
+    if not isinstance(payload, dict):
+        return 0, 0
+    dirs = 0
+    files = 0
+    for section in ("local", "remote"):
+        entries = payload.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            dirs += int(entry.get("directories") or 0)
+            files += int(entry.get("files") or 0)
+    return dirs, files
+
+
+async def details() -> ProviderDetails:
+    """Return live provider health, share counts, active transfers, and fallback info."""
+    status = await check()
+    provider_name = "Soulseek (slskd)" if DOWNLOAD_PROVIDER == "soulseek" else "None"
+    fallback_mode = (
+        "Soulseek default · manual import fallback"
+        if configured()
+        else "Manual import only (local uploads)"
+    )
+    info = ProviderDetails(
+        status=status,
+        provider_name=provider_name,
+        sharing_enabled=sharing_enabled(),
+        search_cooldown_secs=search_cooldown_remaining(),
+        fallback_mode=fallback_mode,
+    )
+    if not status.ready:
+        return info
+
+    shared_dirs = None
+    shared_files = None
+    active_downloads = None
+    active_uploads = None
+    headers = {"X-API-Key": SLSKD_API_KEY or "anonymous"}
+    try:
+        async with aiohttp.ClientSession(
+            trust_env=True, timeout=aiohttp.ClientTimeout(total=5),
+        ) as session:
+            async def _fetch_json(path: str):
+                try:
+                    async with session.get(f"{SLSKD_HOST}{path}", headers=headers) as resp:
+                        resp.raise_for_status()
+                        return await resp.json()
+                except (aiohttp.ClientError, TimeoutError, ValueError):
+                    return None
+
+            shares_data = await _fetch_json("/api/v0/shares")
+            if isinstance(shares_data, dict):
+                shared_dirs, shared_files = _count_shares(shares_data)
+            dl_data = await _fetch_json("/api/v0/transfers/downloads")
+            if isinstance(dl_data, list):
+                active_downloads = _count_active_transfers(dl_data)
+            ul_data = await _fetch_json("/api/v0/transfers/uploads")
+            if isinstance(ul_data, list):
+                active_uploads = _count_active_transfers(ul_data)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        pass
+
+    return ProviderDetails(
+        status=status,
+        provider_name=provider_name,
+        sharing_enabled=sharing_enabled(),
+        shared_files=shared_files,
+        shared_dirs=shared_dirs,
+        active_downloads=active_downloads,
+        active_uploads=active_uploads,
+        search_cooldown_secs=search_cooldown_remaining(),
+        fallback_mode=fallback_mode,
+    )
 
 
 def _backend():

@@ -129,16 +129,17 @@ async def _seed_seen(state: dict) -> None:
 
 @common.authorized
 async def cmd_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg = getattr(update, "effective_message", None) or update.message
     if not providers.configured():
-        await update.message.reply_text("Soulseek provider is not configured.")
+        await msg.reply_text("Soulseek provider is not configured.")
         return
     chat = update.effective_chat
     user = update.effective_user
     if not chat or not user or chat.id != user.id:
-        await update.message.reply_text("Use /chat in a private chat with the bot.")
+        await msg.reply_text("Use /chat in a private chat with the bot.")
         return
 
-    args = [a.lower() for a in (context.args or [])]
+    args = [a.lower() for a in (getattr(context, "args", None) or [])]
     state = _load_state()
     subscribed = user.id in state["subscribers"]
 
@@ -156,7 +157,7 @@ async def cmd_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     status = "on" if subscribed else "off"
     hint = "\nReply to a forwarded message to send a Soulseek PM." if subscribed else ""
-    await update.message.reply_text(
+    await msg.reply_text(
         f"Soulseek PM forwarding: <b>{status}</b>{hint}",
         parse_mode="HTML",
         reply_markup=_toggle_markup(subscribed),

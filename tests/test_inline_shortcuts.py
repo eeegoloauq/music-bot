@@ -21,14 +21,11 @@ def test_every_button_prefills_an_inline_query():
 
 
 @pytest.mark.parametrize("query,handler", [
-    ("np", "_np_or_share_or_lyrics"),
-    ("l", "_np_or_share_or_lyrics"),
-    ("s", "_np_or_share_or_lyrics"),
+    ("", "_inline_now_playing_menu"),
+    ("s radiohead", "_inline_lib_search"),
     ("del ", "_inline_delete"),
-    ("", "_inline_hint"),
 ])
 async def test_button_query_reaches_its_mode(monkeypatch, query, handler):
-    assert query in [b.switch_inline_query_current_chat for b in _buttons()]
     called = AsyncMock()
     monkeypatch.setattr(inline, handler, called)
     monkeypatch.setattr(inline, "ALLOWED_USERS", [1])
@@ -40,8 +37,91 @@ async def test_button_query_reaches_its_mode(monkeypatch, query, handler):
 
 def test_inline_shortcuts_stay_compact():
     rows = handlers._inline_shortcuts().inline_keyboard
-    assert len(rows) == 2
-    assert len(_buttons()) == 6
+    assert len(rows) == 1
+    assert len(_buttons()) == 3
+    assert [b.switch_inline_query_current_chat for b in _buttons()] == ["", "s ", "del "]
+
+
+async def test_empty_query_surfaces_now_playing_actions(monkeypatch):
+    monkeypatch.setattr(inline, "ALLOWED_USERS", [1])
+    monkeypatch.setattr(inline, "NAVI_PUBLIC_URL", "https://music.example.com")
+    inline._file_id_cache.clear()
+    inline._share_url_cache.clear()
+    inline._file_id_cache["song-1"] = "cached-file-id-1"
+    monkeypatch.setattr(inline, "_get_now_playing_cached", AsyncMock(return_value=[{
+        "songId": "song-1",
+        "title": "Everything In Its Right Place",
+        "artist": "Radiohead",
+        "album": "Kid A",
+        "duration": 251,
+        "path": "",
+    }]))
+    monkeypatch.setattr(inline, "_get_share_url", AsyncMock(return_value="https://music.example.com/share/1"))
+    monkeypatch.setattr(inline.metadata, "fetch_lyrics", AsyncMock(return_value={
+        "plainLyrics": "Yesterday I woke up sucking a lemon",
+    }))
+
+    iq = types.SimpleNamespace(query="", answer=AsyncMock())
+    update = types.SimpleNamespace(effective_user=types.SimpleNamespace(id=1), inline_query=iq)
+    await inline.handle_inline_query(update, None)
+
+    results = iq.answer.call_args.args[0]
+    assert len(results) == 3
+    assert results[0].audio_file_id == "cached-file-id-1"
+    assert results[1].title.startswith("🔗 Share:")
+    assert "https://music.example.com/share/1" in results[1].input_message_content.message_text
+    assert results[2].title.startswith("📝 Lyrics:")
+    assert "sucking a lemon" in results[2].input_message_content.message_text
+
+
+async def test_empty_query_shows_hint_when_nothing_playing(monkeypatch):
+    monkeypatch.setattr(inline, "ALLOWED_USERS", [1])
+    monkeypatch.setattr(inline, "_get_now_playing_cached", AsyncMock(return_value=[]))
+    iq = types.SimpleNamespace(query="", answer=AsyncMock())
+    update = types.SimpleNamespace(effective_user=types.SimpleNamespace(id=1), inline_query=iq)
+    await inline.handle_inline_query(update, None)
+    assert iq.answer.call_args.args[0] == []
+    assert iq.answer.call_args.kwargs["button"] is not None
+
+
+async def test_removed_lib_and_audio_prefixes_route_to_deezer_search(monkeypatch):
+    called = AsyncMock()
+    monkeypatch.setattr(inline, "_inline_search", called)
+    monkeypatch.setattr(inline, "ALLOWED_USERS", [1])
+    for q in ("lib radiohead", "audio radiohead"):
+        called.reset_mock()
+        update = types.SimpleNamespace(effective_user=types.SimpleNamespace(id=1),
+                                       inline_query=types.SimpleNamespace(query=q))
+        await inline.handle_inline_query(update, None)
+        called.assert_awaited_once_with(update, q)
+
+
+async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(monkeypatch):
+    monkeypatch.setattr(config, "ALLOWED_USERS", [100])
+    monkeypatch.setattr(config, "NAVI_LOGIN", "u")
+    monkeypatch.setattr(config, "NAVI_PASS", "p")
+    inline._file_id_cache.clear()
+    inline._upload_failed.clear()
+    inline._upload_events.clear()
+
+    entry = {"songId": "s42", "title": "Song", "artist": "Artist", "album": "Album"}
+    monkeypatch.setattr(inline.navidrome, "get_now_playing", AsyncMock(return_value=[entry]))
+
+    async def fake_ensure(_bot, uid, ent):
+        assert uid == 100
+        inline._file_id_cache[ent["songId"]] = "fid-42"
+        return "fid-42"
+
+    ensure = AsyncMock(side_effect=fake_ensure)
+    monkeypatch.setattr(inline, "_ensure_cached", ensure)
+
+    assert await inline.precache_now_playing_once(object()) is True
+    assert inline._file_id_cache["s42"] == "fid-42"
+    ensure.assert_awaited_once()
+
+    # Second tick: already cached -> no-op
+    assert await inline.precache_now_playing_once(object()) is False
+    ensure.assert_awaited_once()
 
 
 @pytest.mark.parametrize("pinned_by,pins", [(None, 1), (42, 0), (7, 1)])

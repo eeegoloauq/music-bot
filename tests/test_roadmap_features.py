@@ -212,7 +212,7 @@ async def test_inline_lib_search_is_read_only_and_shares_on_click(monkeypatch):
         "song": [],
     }))
 
-    iq = SimpleNamespace(query="lib radiohead", answer=AsyncMock())
+    iq = SimpleNamespace(query="s radiohead", answer=AsyncMock())
     update = SimpleNamespace(effective_user=SimpleNamespace(id=1), inline_query=iq)
     await inline.handle_inline_query(update, None)
 

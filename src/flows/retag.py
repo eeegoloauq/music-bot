@@ -15,6 +15,7 @@ import config
 import maintenance
 import reporting
 import retagger
+import undo
 
 logger = logging.getLogger(__name__)
 
@@ -477,6 +478,7 @@ async def _do_retag_apply(update: Update, plans: list):
         except TelegramError:
             pass
 
+    undo_id = None
     try:
         try:
             async with state._download_semaphore:
@@ -485,10 +487,21 @@ async def _do_retag_apply(update: Update, plans: list):
                         and session["snapshot"] != await asyncio.to_thread(_retag_snapshot, plans)):
                     await common.safe_edit(status_msg, "Library changed since the preview. Run /retag again.", final=True)
                     return
+                kind = "maintain" if session.get("maintenance") else "retag"
+                undo_snap = await asyncio.to_thread(
+                    undo.capture_plans, plans, kind=kind,
+                    owner=session.get("owner", update.effective_user.id),
+                    chat=session.get("chat", update.effective_chat.id),
+                )
                 if session.get("maintenance"):
                     stats = await retagger.run_apply(plans, progress=progress, apply_fn=maintenance.apply_plan)
                 else:
                     stats = await retagger.run_apply(plans, progress=progress)
+                if stats.get("files_written", 0) > 0:
+                    try:
+                        undo_id = await asyncio.to_thread(undo.save_snapshot, undo_snap, plans)
+                    except Exception:
+                        logger.warning("Failed to persist undo snapshot", exc_info=True)
         except Exception as e:
             logger.exception("Re-tag apply failed")
             await common.safe_edit(status_msg, f"Apply failed: {common._short(e)}", final=True)
@@ -519,6 +532,62 @@ async def _do_retag_apply(update: Update, plans: list):
     out.append("")
     out.append(await library_actions._trigger_scan(slskd_mode="scheduled"))
     text = "\n".join(out)
-    if not await common.safe_edit(status_msg, text, final=True, parse_mode="HTML"):
-        await common._tg_call(lambda: update.effective_message.reply_text(text, parse_mode="HTML"),
-                       "re-tag apply summary", final=True)
+    undo_markup = (
+        InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Undo", callback_data=f"undo:{undo_id}")]])
+        if undo_id else None
+    )
+    if not await common.safe_edit(status_msg, text, final=True, parse_mode="HTML", reply_markup=undo_markup):
+        await common._tg_call(
+            lambda: update.effective_message.reply_text(text, parse_mode="HTML", reply_markup=undo_markup),
+            "re-tag apply summary", final=True,
+        )
+
+
+@common.authorized
+async def _handle_undo_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    snapshot_id = query.data.split(":", 1)[1] if ":" in query.data else ""
+    snapshot = await asyncio.to_thread(undo.load_snapshot, snapshot_id)
+    if snapshot is None:
+        await query.answer("Undo snapshot is no longer available.", show_alert=True)
+        return
+    user_id = update.effective_user.id
+    chat_id = update.effective_chat.id
+    if snapshot.get("owner") != user_id or snapshot.get("chat") != chat_id:
+        await query.answer("This undo belongs to another user or chat.", show_alert=True)
+        return
+    if snapshot.get("undone"):
+        await query.answer("Already undone.", show_alert=False)
+        return
+    if state._retag_in_progress:
+        await query.answer("Another tag operation is running.", show_alert=True)
+        return
+
+    await query.answer("Restoring snapshot…")
+    state._retag_in_progress = True
+    try:
+        async with state._download_semaphore:
+            result = await asyncio.to_thread(undo.restore_snapshot, snapshot_id)
+    except Exception as e:
+        logger.exception("Undo restore failed for %s", snapshot_id)
+        await common.safe_edit(query.message, f"✖ Undo failed: {common._short(e)}", final=True)
+        return
+    finally:
+        state._retag_in_progress = False
+
+    state._invalidate_retag_session("undo applied")
+    lines = [
+        "<b>↩️ Undo complete</b>",
+        f"<b>{result['files_restored']}</b> files restored"
+        + (f" · <b>{result['folders_restored']}</b> folders restored" if result["folders_restored"] else ""),
+    ]
+    if result["failed"]:
+        lines.append("")
+        lines.append(f"<b>{len(result['failed'])}</b> failures:")
+        for path, err in result["failed"][:3]:
+            lines.append(f"  {reporting.esc(path)} — {reporting.esc(common._short(Exception(err)))}")
+    lines.append("")
+    lines.append(await library_actions._trigger_scan(slskd_mode="scheduled"))
+    await common.safe_edit(query.message, "\n".join(lines), final=True, parse_mode="HTML")

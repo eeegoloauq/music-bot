@@ -66,3 +66,6 @@ if UPLOAD_WEB_URL:
 # Soulseek private messages forwarding (opt-in per user via /chat).
 SLSKD_CHAT_POLL_SECS = int(os.getenv("SLSKD_CHAT_POLL_SECS", "15"))
 SLSK_CHAT_STATE_PATH = os.getenv("SLSK_CHAT_STATE_PATH", "/data/slsk-chat.json")
+
+# Undo rollback snapshots written before retag/maintain mutations.
+UNDO_DIR = os.getenv("UNDO_DIR", "/data/undo")
