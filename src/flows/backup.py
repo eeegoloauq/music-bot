@@ -8,7 +8,7 @@ import logging
 import os
 import uuid
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaDocument, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
@@ -47,11 +47,15 @@ async def send_backup(bot, chat_id: int) -> dict:
 
     json_io = BytesIO(catalog_backup.render_json(backup))
     json_io.name = "library.json"
-    await bot.send_document(chat_id=chat_id, document=json_io, caption=caption)
-
     md_io = BytesIO(catalog_backup.render_markdown(backup).encode("utf-8"))
     md_io.name = "library.md"
-    await bot.send_document(chat_id=chat_id, document=md_io)
+    await bot.send_media_group(
+        chat_id=chat_id,
+        media=[
+            InputMediaDocument(media=json_io),
+            InputMediaDocument(media=md_io, caption=caption),
+        ],
+    )
     return backup
 
 

@@ -133,11 +133,13 @@ async def test_send_backup_delivers_json_and_md_documents(tmp_path, monkeypatch)
     monkeypatch.setattr(config, "NAVI_LOGIN", "")
     monkeypatch.setattr(config, "NAVI_PASS", "")
 
-    fake_bot = SimpleNamespace(send_document=AsyncMock())
+    fake_bot = SimpleNamespace(send_media_group=AsyncMock())
     await backup_flow.send_backup(fake_bot, 123)
-    assert fake_bot.send_document.await_count == 2
-    names = [call.kwargs["document"].name for call in fake_bot.send_document.call_args_list]
-    assert names == ["library.json", "library.md"]
+    fake_bot.send_media_group.assert_awaited_once()
+    media = fake_bot.send_media_group.call_args.kwargs["media"]
+    assert len(media) == 2
+    assert [m.media.filename for m in media] == ["library.json", "library.md"]
+    assert "Library backup" in media[1].caption
 
 
 async def test_handle_import_document_preview_and_cancel(tmp_path, monkeypatch):
