@@ -346,9 +346,9 @@ async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
         _upload_events.pop(song_id, None)
 
 
-_HINT_BUTTON_TEXT = "s <query> library · del <query> · type to search"
-_INLINE_AUDIO_WAIT_SECS = 4.0
-PRECACHE_POLL_SECS = 15
+_HINT_BUTTON_TEXT = "s <query> share audio · del <query> · search"
+_INLINE_AUDIO_WAIT_SECS = 20.0
+PRECACHE_POLL_SECS = 5
 
 
 def _hint_button() -> InlineQueryResultsButton:
@@ -523,7 +523,7 @@ async def _build_lyrics_result(entry: dict) -> InlineQueryResultArticle | None:
         plain = plain[:4000] + "\n..."
     return InlineQueryResultArticle(
         id=str(uuid4()),
-        title=f"📝 Lyrics: {entry['title']}",
+        title=f"Lyrics: {entry['title']}",
         description=f"{entry['artist']} — {plain[:100]}",
         input_message_content=InputTextMessageContent(
             f"{entry['artist']} — {entry['title']}\n\n{plain}",
@@ -553,7 +553,7 @@ async def _build_share_result(entry: dict) -> InlineQueryResultArticle | None:
 
     return InlineQueryResultArticle(
         id=str(uuid4()),
-        title=f"🔗 Share: {entry['title']}",
+        title=f"Share link: {entry['title']}",
         description=f"{entry['artist']} — {entry.get('album', '')}",
         thumbnail_url=cover_url,
         thumbnail_width=320,
@@ -570,14 +570,14 @@ def _audio_fallback_result(user_id: int, entry: dict) -> InlineQueryResultArticl
     _cache_set(_audio_choices, token, (user_id, entry))
     return InlineQueryResultArticle(
         id=token,
-        title=f"▶️ {entry['title']}",
+        title=entry["title"],
         description=f"{entry['artist']} — {entry.get('album', '')} · tap to send audio",
         input_message_content=InputTextMessageContent(
             f"{entry['artist']} — {entry['title']}",
         ),
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton(
-                "🎵 Send audio",
+                "Send audio",
                 switch_inline_query_current_chat=f"send {token}",
             ),
         ]]),
@@ -642,7 +642,7 @@ def _share_button(user_id: int, entry_id: str, label: str) -> InlineKeyboardMark
     token = uuid4().hex[:16]
     _cache_set(_share_choices, token, (user_id, entry_id, label))
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("🔗 Share link", callback_data=f"share:{token}"),
+        InlineKeyboardButton("Share link", callback_data=f"share:{token}"),
     ]])
 
 
@@ -655,12 +655,12 @@ def _song_action_buttons(user_id: int, song: dict, label: str) -> InlineKeyboard
     if NAVI_PUBLIC_URL:
         share_token = uuid4().hex[:16]
         _cache_set(_share_choices, share_token, (user_id, song_id, label))
-        row.append(InlineKeyboardButton("🔗 Share link", callback_data=f"share:{share_token}"))
+        row.append(InlineKeyboardButton("Share link", callback_data=f"share:{share_token}"))
     audio_token = uuid4().hex[:16]
     entry = dict(song, songId=song_id, coverArtId=song.get("coverArt", ""))
     _cache_set(_audio_choices, audio_token, (user_id, entry))
     row.append(InlineKeyboardButton(
-        "🎵 Send audio",
+        "Send audio",
         switch_inline_query_current_chat=f"send {audio_token}",
     ))
     return InlineKeyboardMarkup([row]) if row else None

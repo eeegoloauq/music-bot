@@ -533,7 +533,7 @@ async def _do_retag_apply(update: Update, plans: list):
     out.append(await library_actions._trigger_scan(slskd_mode="scheduled"))
     text = "\n".join(out)
     undo_markup = (
-        InlineKeyboardMarkup([[InlineKeyboardButton("↩️ Undo", callback_data=f"undo:{undo_id}")]])
+        InlineKeyboardMarkup([[InlineKeyboardButton("Undo", callback_data=f"undo:{undo_id}")]])
         if undo_id else None
     )
     if not await common.safe_edit(status_msg, text, final=True, parse_mode="HTML", reply_markup=undo_markup):
@@ -579,7 +579,7 @@ async def _handle_undo_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     state._invalidate_retag_session("undo applied")
     lines = [
-        "<b>↩️ Undo complete</b>",
+        "<b>Undo complete</b>",
         f"<b>{result['files_restored']}</b> files restored"
         + (f" · <b>{result['folders_restored']}</b> folders restored" if result["folders_restored"] else ""),
     ]

@@ -145,9 +145,10 @@ async def test_cmd_settings_and_status_callback(monkeypatch):
     assert "Soulseek" in text
     cbs = [b.callback_data for row in msg.reply_text.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
     assert "settings:providers" in cbs
-    assert "settings:status" in cbs
     assert "settings:scan" in cbs
     assert "settings:cleanup" in cbs
     assert "settings:retag" in cbs
     assert "settings:maintain" in cbs
     assert "settings:chat" in cbs
+    assert "settings:home" in cbs
+    assert "settings:help" in cbs

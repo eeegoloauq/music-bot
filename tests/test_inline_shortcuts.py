@@ -68,9 +68,9 @@ async def test_empty_query_surfaces_now_playing_actions(monkeypatch):
     results = iq.answer.call_args.args[0]
     assert len(results) == 3
     assert results[0].audio_file_id == "cached-file-id-1"
-    assert results[1].title.startswith("🔗 Share:")
+    assert results[1].title.startswith("Share link:")
     assert "https://music.example.com/share/1" in results[1].input_message_content.message_text
-    assert results[2].title.startswith("📝 Lyrics:")
+    assert results[2].title.startswith("Lyrics:")
     assert "sucking a lemon" in results[2].input_message_content.message_text
 
 

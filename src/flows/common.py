@@ -251,8 +251,8 @@ _UPLOAD_GUIDE = "https://github.com/eeegoloauq/music-bot/blob/main/docs/setup.md
 
 def _import_button() -> InlineKeyboardButton:
     if config.UPLOAD_WEB_URL:
-        return InlineKeyboardButton("🌐 Upload page", url=config.UPLOAD_WEB_URL)
-    return InlineKeyboardButton("📥 Import files", callback_data="import:help")
+        return InlineKeyboardButton("Upload page", url=config.UPLOAD_WEB_URL)
+    return InlineKeyboardButton("Import files", callback_data="import:help")
 
 
 def _provider_actions() -> InlineKeyboardMarkup:

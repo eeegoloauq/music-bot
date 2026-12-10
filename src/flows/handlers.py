@@ -73,9 +73,9 @@ def _inline_shortcuts() -> InlineKeyboardMarkup:
     """Compact inline mode shortcuts — one clean row of three."""
     b = InlineKeyboardButton
     return InlineKeyboardMarkup([
-        [b("🔎 Search", switch_inline_query_current_chat=""),
-         b("📚 Library", switch_inline_query_current_chat="s "),
-         b("🗑 Delete", switch_inline_query_current_chat="del ")],
+        [b("Search", switch_inline_query_current_chat=""),
+         b("Share audio", switch_inline_query_current_chat="s "),
+         b("Delete", switch_inline_query_current_chat="del ")],
     ])
 
 
@@ -95,7 +95,7 @@ def _help_text(bot_username: str) -> str:
         "Paste any music URL (add <code>re</code> to force).\n\n"
         f"<b>Inline</b> (<code>@{bot_username} …</code>)\n"
         "<code>(empty)</code> — now playing: audio, share, lyrics\n"
-        "<code>s …</code> — search local library\n"
+        "<code>s …</code> — share audio or link from library\n"
         "<code>del …</code> — delete track or album\n"
         "<code>query</code> — search Deezer to download\n\n"
         "<b>Menu</b>\n"
@@ -152,14 +152,8 @@ async def _status_summary_html() -> str:
 
 
 def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, InlineKeyboardMarkup]:
-    state_icon = {
-        "ready": "🟢",
-        "unavailable": "🟡",
-        "misconfigured": "🔴",
-        "disabled": "⚪",
-    }.get(info.status.state, "⚪")
     lines = [
-        f"<b>Providers</b> · {state_icon} {info.status.state}",
+        f"<b>Providers</b> · {info.status.state}",
         f"<b>Backend:</b> {info.provider_name}",
         f"<b>Fallback:</b> {info.fallback_mode}",
     ]
@@ -190,16 +184,16 @@ def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, Inli
 
     rows = [
         [
-            InlineKeyboardButton("🔄 Refresh", callback_data="settings:providers"),
-            InlineKeyboardButton("← Back", callback_data="settings:home"),
+            InlineKeyboardButton("Refresh", callback_data="settings:providers"),
+            InlineKeyboardButton("Back", callback_data="settings:home"),
         ],
     ]
     if info.status.ready and info.sharing_enabled:
-        rows.insert(0, [InlineKeyboardButton("📤 Rescan shares", callback_data="settings:sharescan")])
+        rows.insert(0, [InlineKeyboardButton("Rescan shares", callback_data="settings:sharescan")])
     elif not info.status.ready:
         rows.insert(0, [
             common._import_button(),
-            InlineKeyboardButton("📖 Setup docs", url=common._PROVIDER_GUIDE),
+            InlineKeyboardButton("Setup docs", url=common._PROVIDER_GUIDE),
         ])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
 
@@ -207,21 +201,20 @@ def _format_provider_details(info: providers.ProviderDetails) -> tuple[str, Inli
 def _settings_home_markup() -> InlineKeyboardMarkup:
     b = InlineKeyboardButton
     rows = [
-        [b("🔌 Providers", callback_data="settings:providers"),
-         b("📊 Status", callback_data="settings:status")],
-        [b("🔄 Rescan Navidrome", callback_data="settings:scan"),
-         b("🧹 Cleanup", callback_data="settings:cleanup")],
-        [b("🏷 Retag all", callback_data="settings:retag"),
-         b("🛠 Maintain fields", callback_data="settings:maintain")],
+        [b("Providers", callback_data="settings:providers")],
+        [b("Rescan Navidrome", callback_data="settings:scan")],
+        [b("Cleanup empty folders", callback_data="settings:cleanup")],
+        [b("Retag library", callback_data="settings:retag")],
+        [b("Update tags / lyrics / art", callback_data="settings:maintain")],
     ]
-    extra = []
     if providers.configured():
-        extra.append(b("💬 Soulseek PMs", callback_data="settings:chat"))
+        rows.append([b("Soulseek PMs", callback_data="settings:chat")])
     if providers.sharing_enabled():
-        extra.append(b("📤 Share rescan", callback_data="settings:sharescan"))
-    if extra:
-        rows.append(extra)
-    rows.append([b("❓ Help", callback_data="settings:help")])
+        rows.append([b("Rescan Soulseek shares", callback_data="settings:sharescan")])
+    rows.append([
+        b("Refresh", callback_data="settings:home"),
+        b("Help", callback_data="settings:help"),
+    ])
     return InlineKeyboardMarkup(rows)
 
 
@@ -229,7 +222,7 @@ def _settings_home_markup() -> InlineKeyboardMarkup:
 async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
     summary = await _status_summary_html()
     await update.message.reply_text(
-        f"<b>Settings &amp; Tools</b>\n\n{summary}",
+        f"<b>Settings</b>\n\n{summary}",
         parse_mode="HTML",
         reply_markup=_settings_home_markup(),
     )
@@ -243,7 +236,7 @@ async def cmd_releases(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Paste any music link to download now, or search inline.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔎 Search Deezer", switch_inline_query_current_chat=""),
+            InlineKeyboardButton("Search Deezer", switch_inline_query_current_chat=""),
         ]]),
     )
 
@@ -258,42 +251,46 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
 
     if action == "home":
         summary = await _status_summary_html()
-        await query.edit_message_text(
-            f"<b>Settings &amp; Tools</b>\n\n{summary}",
-            parse_mode="HTML",
-            reply_markup=_settings_home_markup(),
-        )
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                f"<b>Settings</b>\n\n{summary}",
+                parse_mode="HTML",
+                reply_markup=_settings_home_markup(),
+            )
         return
     if action == "providers":
         info = await providers.details()
         text, markup = _format_provider_details(info)
-        await query.edit_message_text(
-            text,
-            parse_mode="HTML",
-            disable_web_page_preview=True,
-            reply_markup=markup,
-        )
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                text,
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+                reply_markup=markup,
+            )
         return
     if action == "status":
         summary = await _status_summary_html()
-        await query.edit_message_text(
-            f"<b>Status</b>\n\n{summary}",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("🔄 Refresh", callback_data="settings:status"),
-                InlineKeyboardButton("← Back", callback_data="settings:home"),
-            ]]),
-        )
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                f"<b>Status</b>\n\n{summary}",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("Refresh", callback_data="settings:status"),
+                    InlineKeyboardButton("Back", callback_data="settings:home"),
+                ]]),
+            )
         return
     if action == "help":
         bot_me = await context.bot.get_me()
-        await query.edit_message_text(
-            _help_text(bot_me.username),
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton("← Back", callback_data="settings:home"),
-            ]]),
-        )
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(
+                _help_text(bot_me.username),
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton("Back", callback_data="settings:home"),
+                ]]),
+            )
         return
     if action == "scan":
         await _run_scan(query.message)
