@@ -2,19 +2,6 @@
 
 Larger work that shouldn't be done in passing. Remove an item when it ships.
 
-## Phase 2 — Release Radar, Wishlist & Library Hygiene
-
-- **Release Friday radar.** Track new releases via Deezer Public API using one-time verified
-  `deezer_artist_id` bindings per library artist (with per-artist mute/subscriptions). Deliver a
-  paginated digest (5 items per page) with albums/EPs shown first, singles collapsed behind a
-  button, and a direct `Download` button with provider selection.
-- **Explicit Soulseek miss flow & Wishlist.** Replace automatic peer fallback on Soulseek misses
-  with a 2x2 action grid: `Search peers`, `Manual import` (or external source), `Retry in 3 days`
-  (adds to SQLite wishlist for periodic background re-checks), and `Cancel`.
-- **Semi-automatic library hygiene audit.** Weekly read-only scan detecting case/name artist
-  splits, broken `albumartist` separators, missing artwork, and empty/orphan folders. Sends a
-  dry-run preview with per-item `Fix` and `Ignore` (whitelist) buttons — never mutates silently.
-
 ## Phase 3 — Scrobble Analytics, Wrapped, Recommendations & Optional AI
 
 - **Listening stats & Wrapped cards.** Mount `navidrome.db` read-only (`scrobbles` table) to build

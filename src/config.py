@@ -72,3 +72,18 @@ UNDO_DIR = os.getenv("UNDO_DIR", "/data/undo")
 
 # Scheduled catalog backup (days between exports; default weekly, 0 = disabled).
 BACKUP_INTERVAL_DAYS = int(os.getenv("BACKUP_INTERVAL_DAYS", "7"))
+
+# Shared SQLite state database (Release Friday radar, wishlist, hygiene whitelist).
+STATE_DB_PATH = os.getenv("STATE_DB_PATH", "/data/musicbot.db")
+
+# Release Friday radar (weekly check + on-demand /releases).
+RADAR_ENABLED = os.getenv("RADAR_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
+RADAR_CHECK_HOUR_UTC = int(os.getenv("RADAR_CHECK_HOUR_UTC", "9"))
+RADAR_LOOKBACK_DAYS = int(os.getenv("RADAR_LOOKBACK_DAYS", "14"))
+
+# Soulseek miss wishlist background re-check cadence.
+WISHLIST_RETRY_DAYS = int(os.getenv("WISHLIST_RETRY_DAYS", "3"))
+WISHLIST_POLL_SECS = int(os.getenv("WISHLIST_POLL_SECS", "3600"))
+
+# Weekly read-only library hygiene audit (0 disables scheduled run).
+HYGIENE_INTERVAL_DAYS = int(os.getenv("HYGIENE_INTERVAL_DAYS", "7"))

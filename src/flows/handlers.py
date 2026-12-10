@@ -9,7 +9,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from flows import backup, common, library_actions, retag, downloads, catalog, soulseek_chat, uploads as upload_flow
+from flows import backup, common, hygiene as hygiene_flow, library_actions, radar as radar_flow, retag, downloads, catalog, soulseek_chat, uploads as upload_flow, wishlist
 from inline import _DELETE_PREFIX
 import config
 import navidrome
@@ -221,6 +221,8 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
         [b("Cleanup empty folders", callback_data="settings:cleanup")],
         [b("Full retag", callback_data="settings:retag")],
         [b("Update specific fields", callback_data="settings:maintain")],
+        [b("Hygiene audit", callback_data="settings:hygiene")],
+        [b("Wishlist", callback_data="settings:wishlist")],
         [b("Export backup", callback_data="settings:backup")],
         [b("Import / Restore", callback_data="settings:import")],
         [b("Back", callback_data="settings:home")],
@@ -240,15 +242,7 @@ async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 @common.authorized
 async def cmd_releases(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "<b>Releases</b>\n\n"
-        "Release Friday radar is coming in a future update.\n"
-        "Paste any music link to download now, or search inline.",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("Search Deezer", switch_inline_query_current_chat=""),
-        ]]),
-    )
+    await radar_flow.cmd_releases(update, context)
 
 
 @common.authorized
@@ -326,6 +320,14 @@ async def _handle_settings_callback(update: Update, context: ContextTypes.DEFAUL
         return
     if action == "maintain":
         await retag._show_maintenance_picker(update, context)
+        return
+    if action == "hygiene":
+        await hygiene_flow.cmd_hygiene(update, context)
+        return
+    if action == "wishlist":
+        text, markup = wishlist.render_wishlist(update.effective_chat.id)
+        with contextlib.suppress(TelegramError):
+            await query.edit_message_text(text, parse_mode="HTML", reply_markup=markup)
         return
     if action == "backup":
         await backup.cmd_backup(update, context)

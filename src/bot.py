@@ -20,7 +20,7 @@ from telegram.ext import (
 )
 from telegram.request import HTTPXRequest
 
-from flows import backup, common, downloads, handlers, library_actions, retag, soulseek_chat
+from flows import backup, common, downloads, handlers, hygiene as hygiene_flow, library_actions, radar as radar_flow, retag, soulseek_chat, wishlist
 from flows import uploads as upload_flow
 import inline
 from inline import handle_inline_query, handle_share_callback
@@ -94,6 +94,7 @@ async def _post_init(app: Application) -> None:
         common._spawn_background(downloads._resume_pending(app))
     if providers.configured():
         common._spawn_background(_periodic_orphan_cleanup())
+        common._spawn_background(wishlist.wishlist_poll_loop(app.bot))
         if config.SLSKD_CHAT_POLL_SECS > 0:
             common._spawn_background(soulseek_chat.poll_loop(app.bot))
     # Local-upload intake: watch /data/uploads for dropped zips/folders,
@@ -115,6 +116,10 @@ async def _post_init(app: Application) -> None:
         common._spawn_background(inline.precache_now_playing_loop(app.bot))
     if config.ALLOWED_USERS and config.BACKUP_INTERVAL_DAYS > 0:
         common._spawn_background(backup.scheduled_backup_loop(app.bot))
+    if config.ALLOWED_USERS and config.RADAR_ENABLED:
+        common._spawn_background(radar_flow.scheduled_radar_loop(app.bot))
+    if config.ALLOWED_USERS and config.HYGIENE_INTERVAL_DAYS > 0:
+        common._spawn_background(hygiene_flow.scheduled_hygiene_loop(app.bot))
     # One-page upload site feeding the same watched folder (off unless
     # UPLOAD_HTTP_PORT is set).
     if config.UPLOAD_HTTP_PORT:
@@ -158,6 +163,8 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("releases", handlers.cmd_releases))
     app.add_handler(CommandHandler("settings", handlers.cmd_settings))
     app.add_handler(CommandHandler("maintain", handlers.cmd_maintain))
+    app.add_handler(CommandHandler("wishlist", wishlist.cmd_wishlist))
+    app.add_handler(CommandHandler("hygiene", hygiene_flow.cmd_hygiene))
     app.add_handler(CallbackQueryHandler(handlers._handle_settings_callback, pattern=r"^settings:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_maintenance_callback,
                                         pattern=r"^maintain:(titles|genres|lyrics|artwork|preview|close):[a-f0-9]{12}$"))
@@ -165,6 +172,7 @@ def _build_app() -> Application:
     app.add_handler(CallbackQueryHandler(handlers._handle_retag_callback, pattern=r"^retag:(confirm|stop):"))
     app.add_handler(CallbackQueryHandler(retag._handle_undo_callback, pattern=r"^undo:[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(backup.handle_backup_callback, pattern=r"^backup:(import|cancel):[a-f0-9]{12}$"))
+    app.add_handler(CallbackQueryHandler(radar_flow.handle_radar_callback, pattern=r"^radar:"))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.list_pending, pattern=r"^uploads:pending$"))
     app.add_handler(CommandHandler("import", upload_flow._upload_choices.manual))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.callback, pattern=r"^import:(original|match):[a-f0-9]{12}$"))
@@ -175,6 +183,9 @@ def _build_app() -> Application:
     app.add_handler(CallbackQueryHandler(soulseek_chat.handle_chat_callback, pattern=r"^slskchat:(on|off)$"))
     app.add_handler(CallbackQueryHandler(library_actions._handle_cleanup_callback, pattern=r"^cleanup:(yes|no):"))
     app.add_handler(CallbackQueryHandler(handlers._handle_lossy_callback, pattern=r"^lossy:"))
+    app.add_handler(CallbackQueryHandler(wishlist.handle_miss_callback, pattern=r"^miss:(peers|import|wish|cancel):"))
+    app.add_handler(CallbackQueryHandler(wishlist.handle_wishlist_callback, pattern=r"^wish:"))
+    app.add_handler(CallbackQueryHandler(hygiene_flow.handle_hygiene_callback, pattern=r"^hyg:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_import_help, pattern=r"^import:help$"))
     app.add_handler(CallbackQueryHandler(handlers._handle_cancel_callback, pattern=r"^cancel:"))
     app.add_handler(CallbackQueryHandler(handlers._handle_delete_callback, pattern=r"^rm:(yes|no):"))

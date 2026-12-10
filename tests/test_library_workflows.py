@@ -442,6 +442,9 @@ async def test_repeated_startup_keeps_pending_uploads_quiet_and_announces_new_on
 
     monkeypatch.setattr(config, "ALLOWED_USERS", [1])
     monkeypatch.setattr(config, "UPLOAD_HTTP_PORT", 0)
+    monkeypatch.setattr(config, "BACKUP_INTERVAL_DAYS", 0)
+    monkeypatch.setattr(config, "RADAR_ENABLED", False)
+    monkeypatch.setattr(config, "HYGIENE_INTERVAL_DAYS", 0)
     monkeypatch.setattr(common, "_spawn_background", scheduled.append)
     monkeypatch.setattr(bot.uploads, "watch_loop", watch)
     monkeypatch.setattr(providers, "sharing_enabled", lambda: False)

@@ -141,6 +141,22 @@ async def search_tracks(query: str, limit: int = 5) -> list[dict]:
     return data.get("data", [])
 
 
+async def search_artists(query: str, limit: int = 5) -> list[dict]:
+    """Search artists by name."""
+    if not query:
+        return []
+    data = await _get("/search/artist", params={"q": query, "limit": limit})
+    return data.get("data", [])
+
+
+async def get_artist_albums(artist_id: str, limit: int = 50) -> list[dict]:
+    """Fetch an artist's releases (albums, EPs, singles) from Deezer."""
+    if not artist_id:
+        return []
+    data = await _get(f"/artist/{artist_id}/albums", params={"limit": limit})
+    return data.get("data", [])
+
+
 import re as _re
 import unicodedata as _ud
 

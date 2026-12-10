@@ -12,7 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import Application, ContextTypes
 
-from flows import state, common, library_actions
+from flows import state, common, library_actions, wishlist
 from library.files import _find_existing_track, _locate_existing_album
 import config
 import journal
@@ -287,6 +287,24 @@ async def _do_download_album(io: common.ChatIO, status_msg, album_id: str, force
                 scan_note=scan_note, share_url=share_url,
             )
 
+        if result["downloaded"] == 0 and result["failed"]:
+            done_text = reporting.render_album_final(
+                album["artist"], album["title"], result,
+                scan_note=scan_note, share_url=share_url,
+            )
+            offered = await wishlist.offer_miss_actions(
+                status_msg,
+                kind="album",
+                release_id=album_id,
+                artist=album["artist"],
+                title=album["title"],
+                summary_text=f"{done_text}\n\nChoose how to proceed:",
+            )
+            if offered:
+                return
+            await common._send_result(io, status_msg, done_text, result["album_dir"])
+            return
+
         await common._send_result(io, status_msg, done_text, result["album_dir"])
 
 
@@ -382,20 +400,21 @@ async def _do_download_track(io: common.ChatIO, status_msg, track_id: str, force
             )
         except RuntimeError as e:
             if "No FLAC found" in str(e):
-                outcome = await _offer_mp3_fallback(status_msg, track_id, track, album_ctx)
-                if outcome == "prompt":
-                    # The prompt owns the outcome now; the original is gone
-                    # either way (force semantics), so drop the backup.
-                    if run is not None:
-                        run.backup = None
-                    common._drop_backup(backup)
-                    return
                 await common._put_back(run, backup, existing)
-                if outcome == "reported":
+                offered = await wishlist.offer_miss_actions(
+                    status_msg,
+                    kind="track",
+                    release_id=track_id,
+                    artist=track["artist"],
+                    title=track["title"],
+                    track=track,
+                    album_ctx=album_ctx,
+                )
+                if offered:
                     return
                 await common.safe_edit(
                     status_msg,
-                    f"❌ No FLAC or acceptable lossy fallback for "
+                    f"❌ No FLAC found on Soulseek for "
                     f"{track['artist']} — {track['title']}",
                     final=True,
                 )

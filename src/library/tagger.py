@@ -77,6 +77,9 @@ def write_selected_tags(filepath: str, updates: dict, *, audio_format: str) -> N
         for key in ("title", "genres"):
             if key in updates:
                 audio["genre" if key == "genres" else key] = updates[key]
+        if "albumartist" in updates:
+            val = updates["albumartist"]
+            audio["albumartist"] = val if isinstance(val, list) else [val]
         if "artwork" in updates:
             others = [p for p in audio.pictures if p.type != 3]
             audio.clear_pictures()
@@ -100,6 +103,9 @@ def write_selected_tags(filepath: str, updates: dict, *, audio_format: str) -> N
             audio["©nam"] = [updates["title"]]
         if "genres" in updates:
             audio["©gen"] = ["; ".join(updates["genres"])]
+        if "albumartist" in updates:
+            val = updates["albumartist"]
+            audio["aART"] = val if isinstance(val, list) else [val]
         if "artwork" in updates:
             audio["covr"] = [MP4Cover(updates["artwork"], imageformat=MP4Cover.FORMAT_JPEG)]
         if "lyrics" in updates:
@@ -116,6 +122,8 @@ def write_selected_tags(filepath: str, updates: dict, *, audio_format: str) -> N
             tags.add(TIT2(encoding=3, text=updates["title"]))
         if "genres" in updates:
             tags.add(TCON(encoding=3, text=updates["genres"]))
+        if "albumartist" in updates:
+            tags.add(TPE2(encoding=3, text=updates["albumartist"]))
         if "artwork" in updates:
             for picture in list(tags.getall("APIC")):
                 if picture.type == 3:
