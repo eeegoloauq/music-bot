@@ -155,6 +155,7 @@ def _build_app() -> Application:
     app = (
         Application.builder()
         .token(config.TG_TOKEN)
+        .concurrent_updates(True)
         .get_updates_request(HTTPXRequest(
             connect_timeout=10.0,
             read_timeout=20.0,

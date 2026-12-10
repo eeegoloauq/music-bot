@@ -121,3 +121,7 @@ Original imports preserve content bytes; filesystem metadata follows the library
   static entry page is public; all other routes check Bearer auth before parsing or writes.
   Keep the token out of URLs and browser storage. Use HTTPS for remote access; the optional
   Compose mapping binds the host port to loopback. `UPLOAD_WEB_URL` only advertises a link.
+- **Non-blocking Telegram handlers**: keep `.concurrent_updates(True)` on the bot `Application`
+  so slow commands (`/releases`, `/hygiene`, `/stats` Rewind rendering, `/recommend`, `/backup`,
+  LLM calls) never stall other commands, `/cancel`, or inline queries. Run blocking CPU/disk work
+  in `asyncio.to_thread(...)` or background tasks (`common._spawn_background`).
