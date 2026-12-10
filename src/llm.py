@@ -31,7 +31,7 @@ import store
 logger = logging.getLogger(__name__)
 
 _LLM_TIMEOUT = aiohttp.ClientTimeout(total=60)
-_MAX_TOOL_ROUNDS = 5
+_MAX_TOOL_ROUNDS = 10
 _session: aiohttp.ClientSession | None = None
 
 
@@ -121,8 +121,9 @@ _SYSTEM_PROMPT = (
     "You are a concise, accurate music library assistant for a self-hosted Navidrome "
     "library managed via Telegram. Use the provided tools to inspect the library, "
     "listening history, download status, and hygiene issues before answering. "
-    "When the user asks to create a playlist, first search the library for real tracks "
-    "with valid song_ids and then call propose_playlist — never invent song_ids. "
+    "When the user asks to create a playlist, check get_listening_stats or search_library "
+    "(at most 2-3 broad searches by genre or artist), then immediately call propose_playlist "
+    "with valid song_ids — never invent song_ids. "
     "Keep replies brief, clear, and well-structured for Telegram."
 )
 
@@ -451,18 +452,19 @@ async def _dispatch_tool(
 
 # --- Chat completions loop --------------------------------------------------
 
-async def _chat_completion(messages: list[dict]) -> dict:
+async def _chat_completion(messages: list[dict], *, use_tools: bool = True) -> dict:
     url = f"{config.LLM_BASE_URL}/chat/completions"
     headers = {
         "Authorization": f"Bearer {config.LLM_API_KEY}",
         "Content-Type": "application/json",
     }
-    payload = {
+    payload: dict = {
         "model": config.LLM_MODEL,
         "messages": messages,
-        "tools": _TOOLS,
-        "tool_choice": "auto",
     }
+    if use_tools:
+        payload["tools"] = _TOOLS
+        payload["tool_choice"] = "auto"
     session = await _get_session()
     try:
         async with session.post(url, json=payload, headers=headers, timeout=_LLM_TIMEOUT) as resp:
@@ -513,7 +515,16 @@ async def ask(question: str) -> AssistantResult:
                 "content": result_str,
             })
 
+    # Final pass without tools so the model always answers with what it gathered.
+    try:
+        final_data = await _chat_completion(messages, use_tools=False)
+        final_msg = (final_data.get("choices") or [{}])[0].get("message") or {}
+        final_text = (final_msg.get("content") or "").strip()
+        if final_text:
+            return AssistantResult(answer=final_text, proposals=proposals)
+    except Exception:
+        pass
     return AssistantResult(
-        answer="Reached maximum tool steps. Please narrow your question.",
+        answer="Here is what I found." if proposals else "Reached maximum tool steps. Please narrow your question.",
         proposals=proposals,
     )
