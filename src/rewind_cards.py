@@ -468,9 +468,21 @@ def _render_card_1_your_year(
     draw.text((LEFT_PAD, y), f"{_fmt_int(report.total_hours)} hours", font=_font(72, 700), fill=(255, 255, 255, 225))
     y += 106
     draw.text((LEFT_PAD, y), f"{report.total_days:g} days", font=_font(46, 500), fill=(255, 255, 255, 185))
+    y += 68
+    counts_line = (
+        f"{_fmt_int(report.unique_artists)} artists · "
+        f"{_fmt_int(report.unique_albums)} albums · "
+        f"{_fmt_int(report.total_plays)} plays"
+    )
+    draw.text(
+        (LEFT_PAD, y),
+        _truncate_text(draw, counts_line, _font(28, 500), WIDTH - LEFT_PAD - RIGHT_PAD),
+        font=_font(28, 500),
+        fill=(255, 255, 255, 165),
+    )
 
-    # #1 artist with inline circular portrait + artist/album/play counts
-    y = 740
+    # #1 artist with inline circular portrait + that artist'''s own stats
+    y = 752
     if report.top_artists:
         top = report.top_artists[0]
         draw.text((LEFT_PAD, y), "Top Artist", font=_font(30, 500), fill=(255, 255, 255, 165))
@@ -485,14 +497,10 @@ def _render_card_1_your_year(
             font=_font(52, 700),
             fill=(255, 255, 255, 255),
         )
-        counts_line = (
-            f"{_fmt_int(report.unique_artists)} artists · "
-            f"{_fmt_int(report.unique_albums)} albums · "
-            f"{_fmt_int(report.total_plays)} plays"
-        )
+        artist_stats = f"{_fmt_int(top.minutes)} min · {_fmt_int(top.plays)} plays"
         draw.text(
             (name_x, y + 74),
-            _truncate_text(draw, counts_line, _font(28, 500), max_w),
+            _truncate_text(draw, artist_stats, _font(28, 500), max_w),
             font=_font(28, 500),
             fill=(255, 255, 255, 190),
         )

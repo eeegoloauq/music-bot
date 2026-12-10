@@ -8,7 +8,7 @@ A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music l
 
 ![Rewind 2026 cards](docs/assets/rewind-showcase.png)
 
-- Share playing tracks, lyrics, and Navidrome links from any chat.
+- Share playing tracks and lyrics from any chat.
 - Listening stats, Rewind cards, and yearly playlists.
 - Release radar, artist discovery, and retry wishlist.
 - Library cleanup, safe tag/cover/lyrics updates with undo, and catalog backups.
