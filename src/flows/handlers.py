@@ -113,11 +113,11 @@ def _help_text(bot_username: str) -> str:
         "<code>del …</code>: delete track or album\n"
         "<code>query</code>: search Deezer to download\n\n"
         "<b>Menu</b>\n"
-        "/library: browse &amp; edit albums\n"
-        "/releases: new releases\n"
+        "/tools: library tools (discover, hygiene, retag, backup)\n"
         "/stats: listening stats &amp; Rewind\n"
-        "/upload: upload &amp; pending imports\n"
-        "/settings: providers, status &amp; tools\n\n"
+        "/releases: new releases\n"
+        "/settings: providers &amp; status\n"
+        "/help: commands &amp; inline guide\n\n"
         "<b>Shortcuts</b>\n"
         "/discover · /ask · /status · /scan · /cleanup · /retag · /maintain · /backup · /provider"
     )
@@ -225,11 +225,7 @@ def _settings_home_markup() -> InlineKeyboardMarkup:
 
 def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
     b = InlineKeyboardButton
-    text = (
-        "<b>Library tools</b>\n\n"
-        "<b>Full retag</b>: re-match albums on Deezer, rename folders, rewrite tags.\n"
-        "<b>Update specific fields</b>: update only selected fields (titles, genres, lyrics, art) without moving folders."
-    )
+    text = "<b>Library tools</b>"
     markup = InlineKeyboardMarkup([
         [b("Rescan Navidrome", callback_data="settings:scan"),
          b("Cleanup empty", callback_data="settings:cleanup")],
@@ -244,6 +240,12 @@ def _settings_library_menu() -> tuple[str, InlineKeyboardMarkup]:
         [b("Back", callback_data="settings:home")],
     ])
     return text, markup
+
+
+@common.authorized
+async def cmd_tools(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text, markup = _settings_library_menu()
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=markup)
 
 
 @common.authorized

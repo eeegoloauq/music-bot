@@ -235,11 +235,11 @@ async def safe_send(sender, text: str, reply_markup=None):
 
 def authorized(func):
     @functools.wraps(func)
-    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE, *args, **kwargs):
         user_id = update.effective_user.id if update.effective_user else None
         if user_id not in config.ALLOWED_USERS:
             return
-        return await func(update, context)
+        return await func(update, context, *args, **kwargs)
     return wrapper
 
 
