@@ -818,13 +818,39 @@ async def remove_completed_downloads() -> None:
 # --- private messages -------------------------------------------------------
 
 async def get_conversations(*, include_inactive: bool = False) -> list[dict]:
-    """Return active Soulseek private conversations from slskd."""
+    """Return active Soulseek private conversations from slskd, with messages.
+
+    slskd's ``GET /conversations`` returns conversation summaries without
+    embedded ``messages`` (confirmed on slskd 0.26.2). For any summary lacking
+    messages, fetch the per-conversation payload via
+    ``conversations.get(username, includeMessages=True)``.
+    """
     client = _get_client()
     raw = await asyncio.to_thread(
         client.conversations.get_all,
         includeInactive=include_inactive,
     )
-    return list(raw or [])
+    enriched: list[dict] = []
+    for conv in raw or []:
+        if not isinstance(conv, dict):
+            continue
+        username = str(conv.get("username") or "").strip()
+        if username and not conv.get("messages"):
+            try:
+                detail = await asyncio.to_thread(
+                    client.conversations.get,
+                    username,
+                    includeMessages=True,
+                )
+                if isinstance(detail, dict):
+                    detail = dict(detail)
+                    detail.setdefault("username", username)
+                    enriched.append(detail)
+                    continue
+            except Exception as e:
+                logger.warning("Failed to fetch conversation messages for %s: %s", username, e)
+        enriched.append(conv)
+    return enriched
 
 
 async def send_private_message(username: str, message: str) -> bool:

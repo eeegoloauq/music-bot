@@ -91,6 +91,86 @@ async def test_soulseek_chat_opt_in_forward_dedup_and_reply(tmp_path, monkeypatc
     assert "✖ Failed to send to oldpeer" in reply_msg.reply_text.call_args.args[0]
 
 
+async def test_soulseek_chat_summary_only_conversations_history_suppression_and_retry(tmp_path, monkeypatch):
+    """slskd 0.26.2 get_all() returns summary-only conversations without messages.
+    Verify per-conversation fetch, legacy empty-seen_ids history suppression,
+    retry after failed Telegram delivery, single delivery across repeated polls,
+    and no forwarding of outgoing messages.
+    """
+    import json
+    from telegram.error import TelegramError
+    from soulseek import client as slsk_client
+
+    state_file = tmp_path / "slsk-chat.json"
+    # Existing subscription created before fix: empty seen_ids, no "seeded" key
+    state_file.write_text(json.dumps({
+        "subscribers": [100],
+        "seen_ids": [],
+        "reply_map": {},
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(config, "SLSK_CHAT_STATE_PATH", str(state_file))
+    monkeypatch.setattr(config, "ALLOWED_USERS", [100])
+    monkeypatch.setattr(providers, "configured", lambda: True)
+
+    messages_by_user = {
+        "example": [
+            {"id": 10, "direction": "Incoming", "message": "historical pm"},
+            {"id": 11, "direction": "Outgoing", "message": "my old reply"},
+        ],
+    }
+
+    class FakeConversationsApi:
+        def get_all(self, includeInactive=False):
+            return [{"username": "example", "unAcknowledgedMessageCount": 1}]
+
+        def get(self, username, includeMessages=True):
+            assert includeMessages is True
+            return {
+                "username": username,
+                "unAcknowledgedMessageCount": 1,
+                "messages": list(messages_by_user[username]),
+            }
+
+    fake_slskd = SimpleNamespace(conversations=FakeConversationsApi())
+    monkeypatch.setattr(slsk_client, "_get_client", lambda: fake_slskd)
+    monkeypatch.setattr(providers, "get_conversations", slsk_client.get_conversations)
+
+    # 1. First poll after upgrade: seeds historical PM without flooding Telegram
+    fake_bot = SimpleNamespace(
+        send_message=AsyncMock(return_value=SimpleNamespace(message_id=501))
+    )
+    assert await soulseek_chat.poll_once(fake_bot) == 0
+    fake_bot.send_message.assert_not_awaited()
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved["seeded"] is True
+    assert "example:10" in saved["seen_ids"]
+
+    # 2. One new incoming PM and one new outgoing PM arrive; first delivery fails
+    messages_by_user["example"].extend([
+        {"id": 12, "direction": "Incoming", "message": "new incoming pm"},
+        {"id": 13, "direction": "Outgoing", "message": "new outgoing pm"},
+    ])
+    fake_bot.send_message = AsyncMock(side_effect=TelegramError("temporary failure"))
+    assert await soulseek_chat.poll_once(fake_bot) == 0
+    fake_bot.send_message.assert_awaited_once()
+
+    # 3. Retry succeeds: delivers only the new incoming PM, never outgoing
+    fake_bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=502))
+    assert await soulseek_chat.poll_once(fake_bot) == 1
+    fake_bot.send_message.assert_awaited_once()
+    uid, text = fake_bot.send_message.call_args.args[:2]
+    assert uid == 100
+    assert "new incoming pm" in text
+    assert "historical pm" not in text
+    assert "outgoing" not in text
+
+    # 4. Repeated polls do not re-deliver
+    assert await soulseek_chat.poll_once(fake_bot) == 0
+    assert await soulseek_chat.poll_once(fake_bot) == 0
+    fake_bot.send_message.assert_awaited_once()
+
+
 # --- Release folders without audio -------------------------------------------
 
 async def test_delete_last_track_in_disc_subfolder_removes_release_folder(tmp_path, monkeypatch):

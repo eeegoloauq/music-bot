@@ -27,7 +27,7 @@ def _state_path() -> str:
 
 
 def _default_state() -> dict:
-    return {"subscribers": [], "seen_ids": [], "reply_map": {}}
+    return {"subscribers": [], "seen_ids": [], "reply_map": {}, "seeded": False}
 
 
 def _load_state() -> dict:
@@ -37,14 +37,20 @@ def _load_state() -> dict:
             data = json.load(f)
         if not isinstance(data, dict):
             return _default_state()
+        seen_ids = [str(i) for i in data.get("seen_ids", [])][-_MAX_SEEN:]
+        # Legacy state files lack "seeded": treat empty seen_ids as unseeded so
+        # existing subscriptions created while get_all() returned summary-only
+        # conversations do not flood historical PMs after upgrade.
+        seeded = bool(data["seeded"]) if "seeded" in data else bool(seen_ids)
         return {
             "subscribers": [int(u) for u in data.get("subscribers", []) if isinstance(u, int)],
-            "seen_ids": [str(i) for i in data.get("seen_ids", [])][-_MAX_SEEN:],
+            "seen_ids": seen_ids,
             "reply_map": {
                 str(k): str(v)
                 for k, v in (data.get("reply_map") or {}).items()
                 if isinstance(k, str) and isinstance(v, str)
             },
+            "seeded": seeded,
         }
     except FileNotFoundError:
         return _default_state()
@@ -64,6 +70,7 @@ def _save_state(state: dict) -> None:
         "subscribers": sorted(set(int(u) for u in (state.get("subscribers") or []))),
         "seen_ids": seen,
         "reply_map": dict(reply_items),
+        "seeded": bool(state.get("seeded", False)),
     }
     fd, tmp = tempfile.mkstemp(prefix=".slsk-chat-", dir=parent)
     try:
@@ -126,7 +133,7 @@ def _toggle_markup(enabled: bool, *, back_cb: str | None = None) -> InlineKeyboa
 
 async def _seed_seen(state: dict) -> None:
     """Record existing incoming messages so enabling forwarding never floods old history."""
-    if state["seen_ids"]:
+    if state.get("seeded"):
         return
     try:
         convs = await providers.get_conversations()
@@ -136,6 +143,7 @@ async def _seed_seen(state: dict) -> None:
     for key, _, _ in _iter_incoming(convs):
         if key not in state["seen_ids"]:
             state["seen_ids"].append(key)
+    state["seeded"] = True
 
 
 @common.authorized
@@ -274,6 +282,14 @@ async def poll_once(bot) -> int:
         conversations = await providers.get_conversations()
     except Exception as e:
         logger.debug("Soulseek PM poll failed: %s", e)
+        return 0
+
+    if not state.get("seeded"):
+        for key, _, _ in _iter_incoming(conversations):
+            if key not in state["seen_ids"]:
+                state["seen_ids"].append(key)
+        state["seeded"] = True
+        _save_state(state)
         return 0
 
     seen_set = set(state["seen_ids"])
