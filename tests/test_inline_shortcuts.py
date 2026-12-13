@@ -101,6 +101,7 @@ async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(mo
     monkeypatch.setattr(config, "ALLOWED_USERS", [100])
     monkeypatch.setattr(config, "NAVI_LOGIN", "u")
     monkeypatch.setattr(config, "NAVI_PASS", "p")
+    monkeypatch.setattr(config, "INLINE_CACHE_CHAT_ID", -100123456)
     inline._file_id_cache.clear()
     inline._upload_failed.clear()
     inline._upload_events.clear()
@@ -111,7 +112,7 @@ async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(mo
     monkeypatch.setattr(inline.navidrome, "get_now_playing", AsyncMock(return_value=[entry]))
 
     async def fake_ensure(_bot, uid, ent):
-        assert uid == 100
+        assert uid == -100123456
         inline._file_id_cache[ent["songId"]] = "fid-42"
         return "fid-42"
 
@@ -130,6 +131,62 @@ async def test_precache_now_playing_once_caches_active_track_and_skips_repeat(mo
     # Third tick: already cached -> no-op
     assert await inline.precache_now_playing_once(object()) is False
     ensure.assert_awaited_once()
+
+
+async def test_precache_now_playing_once_disabled_without_cache_chat(monkeypatch):
+    monkeypatch.setattr(config, "ALLOWED_USERS", [100])
+    monkeypatch.setattr(config, "NAVI_LOGIN", "u")
+    monkeypatch.setattr(config, "NAVI_PASS", "p")
+    monkeypatch.setattr(config, "INLINE_CACHE_CHAT_ID", None)
+    get_np = AsyncMock()
+    monkeypatch.setattr(inline.navidrome, "get_now_playing", get_np)
+    assert await inline.precache_now_playing_once(object()) is False
+    get_np.assert_not_awaited()
+
+
+async def test_ensure_cached_uses_cache_chat_without_touching_dm(monkeypatch):
+    monkeypatch.setattr(config, "INLINE_CACHE_CHAT_ID", -100999)
+    inline._file_id_cache.clear()
+    inline._upload_failed.clear()
+    inline._upload_events.clear()
+    monkeypatch.setattr(inline.navidrome, "stream_song", AsyncMock(return_value=(b"mp3data", "song.mp3")))
+
+    sent_msg = types.SimpleNamespace(
+        audio=types.SimpleNamespace(file_id="fid-cache-1"),
+        delete=AsyncMock(),
+    )
+    fake_bot = types.SimpleNamespace(send_audio=AsyncMock(return_value=sent_msg))
+    entry = {"songId": "s99", "title": "Song", "artist": "Artist"}
+
+    fid = await inline._ensure_cached(fake_bot, 100, entry)
+    assert fid == "fid-cache-1"
+    assert fake_bot.send_audio.call_args.kwargs["chat_id"] == -100999
+    sent_msg.delete.assert_not_awaited()
+
+
+async def test_ensure_cached_dm_fallback_retries_delete_and_preserves_file_id(monkeypatch):
+    from telegram.error import TelegramError
+
+    monkeypatch.setattr(config, "INLINE_CACHE_CHAT_ID", None)
+    monkeypatch.setattr(inline, "_DELETE_RETRY_DELAYS", (0, 0))
+    inline._file_id_cache.clear()
+    inline._upload_failed.clear()
+    inline._upload_events.clear()
+    monkeypatch.setattr(inline.navidrome, "stream_song", AsyncMock(return_value=(b"mp3data", "song.mp3")))
+
+    delete_mock = AsyncMock(side_effect=[TelegramError("timeout"), None])
+    sent_msg = types.SimpleNamespace(
+        audio=types.SimpleNamespace(file_id="fid-dm-1"),
+        delete=delete_mock,
+    )
+    fake_bot = types.SimpleNamespace(send_audio=AsyncMock(return_value=sent_msg))
+    entry = {"songId": "s100", "title": "Song", "artist": "Artist"}
+
+    fid = await inline._ensure_cached(fake_bot, 100, entry)
+    assert fid == "fid-dm-1"
+    assert fake_bot.send_audio.call_args.kwargs["chat_id"] == 100
+    assert delete_mock.await_count == 2
+    assert "s100" not in inline._upload_failed
 
 
 @pytest.mark.parametrize("pinned_by,pins", [(None, 1), (42, 0), (7, 1)])

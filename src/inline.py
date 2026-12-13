@@ -16,6 +16,7 @@ from telegram import (
     InputTextMessageContent,
     Update,
 )
+from telegram.error import RetryAfter, TelegramError
 from telegram.ext import ContextTypes
 import mutagen
 from mutagen.flac import FLAC
@@ -247,6 +248,32 @@ async def _get_share_url(entry_id: str, description: str) -> str | None:
 
 
 
+_DELETE_RETRY_DELAYS = (0.5, 1.5)
+
+
+async def _delete_temp_message(msg) -> None:
+    """Delete a temporary DM upload message, retrying transient Telegram errors."""
+    for attempt in range(len(_DELETE_RETRY_DELAYS) + 1):
+        try:
+            await msg.delete()
+            return
+        except RetryAfter as e:
+            if attempt >= len(_DELETE_RETRY_DELAYS):
+                logger.warning("Failed to delete temporary inline audio message: %s", e)
+                return
+            ra = e.retry_after
+            delay = ra.total_seconds() if hasattr(ra, "total_seconds") else float(ra)
+            await asyncio.sleep(min(max(delay, 0.0), 5.0))
+        except TelegramError as e:
+            if attempt >= len(_DELETE_RETRY_DELAYS):
+                logger.warning("Failed to delete temporary inline audio message: %s", e)
+                return
+            await asyncio.sleep(_DELETE_RETRY_DELAYS[attempt])
+        except Exception as e:
+            logger.warning("Failed to delete temporary inline audio message: %s", e)
+            return
+
+
 async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
     """Make sure a song is uploaded to Telegram. Returns file_id or None."""
     song_id = entry["songId"]
@@ -314,8 +341,12 @@ async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
             thumb_io = BytesIO(cover_result)
             thumb_io.name = "cover.jpg"
 
+        cache_chat_id = config.INLINE_CACHE_CHAT_ID
+        upload_chat_id = cache_chat_id if cache_chat_id is not None else user_id
+        using_user_dm = cache_chat_id is None
+
         msg = await bot.send_audio(
-            chat_id=user_id,
+            chat_id=upload_chat_id,
             audio=audio_io,
             title=entry["title"],
             performer=entry["artist"],
@@ -323,14 +354,16 @@ async def _ensure_cached(bot, user_id: int, entry: dict) -> str | None:
             duration=entry.get("duration") or None,
             disable_notification=True,
         )
-        if msg.audio:
-            _cache_set(_file_id_cache, song_id, msg.audio.file_id)
-        else:
-            logger.error("Upload resulted in non-Audio type for %s — %s (id=%s)",
-                         entry["artist"], entry["title"], song_id)
-            await msg.delete()
-            return None
-        await msg.delete()
+        try:
+            if msg.audio:
+                _cache_set(_file_id_cache, song_id, msg.audio.file_id)
+            else:
+                logger.error("Upload resulted in non-Audio type for %s — %s (id=%s)",
+                             entry["artist"], entry["title"], song_id)
+                return None
+        finally:
+            if using_user_dm or not msg.audio:
+                await asyncio.shield(_delete_temp_message(msg))
         t2 = time.monotonic()
         up_speed = size_mb / (t2 - t1) if (t2 - t1) > 0 else 0
         logger.info("Inline: %s — %s | upload %.1fs (%.1f MB/s) | total %.1fs",
@@ -788,7 +821,8 @@ async def precache_now_playing_once(bot) -> bool:
     Returns True if a new file_id was cached on this tick.
     """
     global _precache_seen_song_id, _precache_seen_ticks
-    if not config.ALLOWED_USERS or not config.NAVI_LOGIN or not config.NAVI_PASS:
+    if (not config.INLINE_CACHE_CHAT_ID or not config.ALLOWED_USERS
+            or not config.NAVI_LOGIN or not config.NAVI_PASS):
         return False
     try:
         playing = await navidrome.get_now_playing()
@@ -814,8 +848,7 @@ async def precache_now_playing_once(bot) -> bool:
     now = time.monotonic()
     if song_id in _upload_failed and (now - _upload_failed[song_id]) < _UPLOAD_FAILED_TTL:
         return False
-    owner_id = next(iter(config.ALLOWED_USERS))
-    file_id = await _ensure_cached(bot, owner_id, entry)
+    file_id = await _ensure_cached(bot, config.INLINE_CACHE_CHAT_ID, entry)
     return bool(file_id)
 
 

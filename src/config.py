@@ -19,6 +19,11 @@ ALLOWED_USERS = [
 MUSIC_DIR = os.getenv("MUSIC_DIR", "/music")
 STREAM_BITRATE = os.getenv("STREAM_BITRATE", "320")
 NAVI_PUBLIC_URL = os.getenv("NAVIDROME_PUBLIC_URL", "").rstrip("/") or ""
+# Dedicated private channel/chat ID for uploading inline audio to obtain
+# Telegram file_ids without touching a user's DM. Background now-playing
+# precaching only runs when this is set.
+_inline_cache_chat_raw = os.getenv("INLINE_CACHE_CHAT_ID", "").strip()
+INLINE_CACHE_CHAT_ID = int(_inline_cache_chat_raw) if _inline_cache_chat_raw else None
 
 # Downloads and Soulseek library sharing are separate opt-ins.
 DOWNLOAD_PROVIDER = os.getenv("DOWNLOAD_PROVIDER", "none").strip().lower()

@@ -130,7 +130,8 @@ async def _post_init(app: Application) -> None:
             await uploads.watch_loop(_on_upload)
 
         common._spawn_background(_watch_uploads())
-    if config.ALLOWED_USERS and config.NAVI_LOGIN and config.NAVI_PASS:
+    if (config.INLINE_CACHE_CHAT_ID and config.ALLOWED_USERS
+            and config.NAVI_LOGIN and config.NAVI_PASS):
         common._spawn_background(inline.precache_now_playing_loop(app.bot))
     if config.ALLOWED_USERS and config.BACKUP_INTERVAL_DAYS > 0:
         common._spawn_background(backup.scheduled_backup_loop(app.bot))
