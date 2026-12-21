@@ -11,8 +11,7 @@ A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music l
 - Share playing tracks and lyrics from any chat.
 - Listening stats, Rewind cards, and yearly playlists.
 - Release radar, artist discovery, and retry wishlist.
-- Library hygiene audit, empty-folder cleanup, and safe tag/cover/lyrics updates with undo.
-- Scheduled catalog backups (JSON/Markdown) and playlist/export import (JSON, CSV, M3U).
+- Library hygiene, cleanup, tag/cover/lyrics updates with undo, and catalog backups.
 - Add music via browser upload, watched folder, or [Soulseek](docs/providers/soulseek.md).
 - Optional LLM assistant for playlists and library Q&A.
 
