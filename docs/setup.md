@@ -80,7 +80,7 @@ Alternatively, copy an album ZIP, a folder of tracks or an individual audio file
 
 After upload, choose **Keep original files** or **Identify release** in Telegram. Keeping originals
 requires no metadata lookup; release identification applies matching Deezer metadata.
-See [import choices](usage.md#import-an-album).
+See [import choices](usage.md#importing-your-own-files).
 
 ## Inline mode and share links
 
@@ -89,6 +89,16 @@ shortcut buttons in `/start`.
 
 For Navidrome share links, set `NAVIDROME_PUBLIC_URL` and enable sharing in Navidrome
 (`ND_ENABLESHARING=true`). The Navidrome account also needs permission to share.
+
+To enable background precaching of the now-playing track without posting temporary audio messages
+to your private chat, create a private channel, add the bot as admin, and set
+`INLINE_CACHE_CHAT_ID` to its numeric ID (e.g. `-1001234567890`).
+
+## Optional features
+
+Listening stats and Rewind cards (`NAVIDROME_DB_PATH`, `REWIND_*`), Release Friday radar
+(`RADAR_*`), wishlist retries (`WISHLIST_RETRY_DAYS`), hygiene schedule (`HYGIENE_INTERVAL_DAYS`),
+and the optional BYOK LLM assistant (`LLM_*`) are documented in [.env.example](../.env.example).
 
 ## Optional downloads
 

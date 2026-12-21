@@ -1,7 +1,7 @@
 # Local imports
 
 Import your own album files through the watched folder or optional browser page. Uploads use
-one pipeline regardless of their source. See [usage](usage.md#import-an-album) for the Telegram
+one pipeline regardless of their source. See [usage](usage.md#importing-your-own-files) for the Telegram
 choices and [setup](setup.md#local-imports) for configuration.
 
 ## Intake

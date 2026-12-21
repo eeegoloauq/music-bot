@@ -1,6 +1,6 @@
 # Music Bot
 
-A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music library. Pairs with [Legato](https://github.com/eeegoloauq/legato).
+A Telegram bot for managing your [Navidrome](https://www.navidrome.org/) music library.
 
 [![Release](https://img.shields.io/github/v/release/eeegoloauq/music-bot?label=release)](https://github.com/eeegoloauq/music-bot/releases/latest)
 [![Tests](https://img.shields.io/github/actions/workflow/status/eeegoloauq/music-bot/tests.yml?branch=main&label=tests)](https://github.com/eeegoloauq/music-bot/actions/workflows/tests.yml)
