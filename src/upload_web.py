@@ -116,10 +116,20 @@ INDEX_HTML = """<!doctype html>
 """
 
 
+_INDEX_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+
 async def _index(_request: web.Request) -> web.Response:
     return web.Response(
         text=INDEX_HTML, content_type="text/html",
-        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": _INDEX_CSP,
+        },
     )
 
 
@@ -234,11 +244,25 @@ def make_app() -> web.Application:
             )
         return await handler(request)
 
+    @web.middleware
+    async def security_headers(request: web.Request, handler):
+        try:
+            resp = await handler(request)
+        except web.HTTPException as exc:
+            exc.headers.setdefault("X-Content-Type-Options", "nosniff")
+            exc.headers.setdefault("X-Frame-Options", "DENY")
+            exc.headers.setdefault("Referrer-Policy", "no-referrer")
+            raise
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        return resp
+
     # our own streaming cap does the real limiting; client_max_size just must
     # not undercut it (aiohttp's default is 1 MiB)
     app = web.Application(
         client_max_size=UPLOAD_MAX_TOTAL_BYTES + (1 << 20),
-        middlewares=[authenticate],
+        middlewares=[security_headers, authenticate],
     )
     app.add_routes([
         web.get("/", _index),

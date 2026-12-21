@@ -17,6 +17,7 @@ from telegram.ext import ContextTypes
 
 from library.importing import run_to_completion
 import config
+import log_util
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +240,15 @@ def authorized(func):
         user_id = update.effective_user.id if update.effective_user else None
         if user_id not in config.ALLOWED_USERS:
             return
-        return await func(update, context, *args, **kwargs)
+        query = getattr(update, "callback_query", None)
+        action = func.__name__
+        if query is not None and getattr(query, "data", None):
+            action = f"cb:{query.data.split(':', 1)[0]}"
+        tok = log_util.set_log_context(user_id, action)
+        try:
+            return await func(update, context, *args, **kwargs)
+        finally:
+            log_util.reset_log_context(tok)
     return wrapper
 
 
@@ -425,9 +434,53 @@ async def _handle_cancel_callback(update: Update, context: ContextTypes.DEFAULT_
 
 
 _background_tasks: set[asyncio.Task] = set()
+_bg_running: dict[str, float] = {}
+_bg_last: dict[str, tuple[str, float, str]] = {}
 
 
-def _spawn_background(coro) -> None:
+@contextlib.asynccontextmanager
+async def track_background_job(name: str):
+    """Track active and last-finished background jobs for /status and /settings."""
+    _bg_running[name] = time.monotonic()
+    try:
+        yield
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        _bg_last[name] = ("error", time.time(), _short(exc, limit=80))
+        raise
+    else:
+        _bg_last[name] = ("ok", time.time(), "")
+    finally:
+        _bg_running.pop(name, None)
+
+
+def format_background_jobs_summary() -> str:
+    """Short one-line status for tracked background tasks."""
+    now = time.monotonic()
+    if _bg_running:
+        parts = [f"{name} ({max(int(now - started), 0)}s)" for name, started in _bg_running.items()]
+        return "running: " + ", ".join(parts)
+    errors = [(name, ts, msg) for name, (st, ts, msg) in _bg_last.items() if st == "error"]
+    if errors:
+        name, _ts, _msg = max(errors, key=lambda item: item[1])
+        return f"idle (last failed: {name})"
+    return "idle"
+
+
+def _spawn_background(coro) -> asyncio.Task:
     task = asyncio.create_task(coro)
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
+    return task
+
+
+async def cancel_background_tasks(timeout: float = 5.0) -> None:
+    """Cancel tracked background tasks and wait briefly for clean teardown."""
+    tasks = [t for t in _background_tasks if not t.done()]
+    if not tasks:
+        return
+    for task in tasks:
+        task.cancel()
+    with contextlib.suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout)

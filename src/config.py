@@ -13,9 +13,12 @@ TG_TOKEN = os.getenv("TG_TOKEN", "")
 NAVI_LOGIN = os.getenv("NAVIDROME_USER", "")
 NAVI_PASS = os.getenv("NAVIDROME_PASS", "")
 NAVI_URL = os.getenv("NAVIDROME_URL", "http://localhost:4533/").rstrip("/")
-ALLOWED_USERS = [
-    int(uid) for uid in os.getenv("ALLOWED_USERS", "").split(",") if uid.strip()
-]
+try:
+    ALLOWED_USERS = [
+        int(uid) for uid in os.getenv("ALLOWED_USERS", "").split(",") if uid.strip()
+    ]
+except ValueError as exc:
+    raise ValueError("ALLOWED_USERS must contain comma-separated numeric Telegram user IDs") from exc
 MUSIC_DIR = os.getenv("MUSIC_DIR", "/music")
 STREAM_BITRATE = os.getenv("STREAM_BITRATE", "320")
 NAVI_PUBLIC_URL = os.getenv("NAVIDROME_PUBLIC_URL", "").rstrip("/") or ""
@@ -23,7 +26,10 @@ NAVI_PUBLIC_URL = os.getenv("NAVIDROME_PUBLIC_URL", "").rstrip("/") or ""
 # Telegram file_ids without touching a user's DM. Background now-playing
 # precaching only runs when this is set.
 _inline_cache_chat_raw = os.getenv("INLINE_CACHE_CHAT_ID", "").strip()
-INLINE_CACHE_CHAT_ID = int(_inline_cache_chat_raw) if _inline_cache_chat_raw else None
+try:
+    INLINE_CACHE_CHAT_ID = int(_inline_cache_chat_raw) if _inline_cache_chat_raw else None
+except ValueError as exc:
+    raise ValueError("INLINE_CACHE_CHAT_ID must be a numeric Telegram chat ID") from exc
 
 # Downloads and Soulseek library sharing are separate opt-ins.
 DOWNLOAD_PROVIDER = os.getenv("DOWNLOAD_PROVIDER", "none").strip().lower()

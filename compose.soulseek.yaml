@@ -12,6 +12,13 @@ services:
     container_name: slskd
     user: "${MUSICBOT_UID:-1000}:${MUSICBOT_GID:-1000}"
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       SLSKD_SLSK_USERNAME: ${SOULSEEK_USERNAME}
       SLSKD_SLSK_PASSWORD: ${SOULSEEK_PASSWORD}

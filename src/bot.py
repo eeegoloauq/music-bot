@@ -42,19 +42,49 @@ import analytics
 import config
 import journal
 import llm
+import log_util
 import metadata
 import navidrome
 import providers
+import reporting
 import upload_web
 import uploads
 
-logging.basicConfig(format="%(asctime)s - %(levelname)s - %(message)s", level=logging.INFO)
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s%(ctx)s - %(message)s"))
+_log_handler.addFilter(log_util.LogContextFilter())
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("telegram").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
 _RESTART_DELAY = 30  # seconds between automatic restarts after a crash
+_HEARTBEAT_PATH = os.getenv("HEARTBEAT_PATH", "/tmp/musicbot.heartbeat")
+_HEARTBEAT_INTERVAL_SECS = 30
+_ERROR_ALERT_COOLDOWN_SECS = 300
+_last_error_alerts: dict[str, float] = {}
+
+
+def _touch_heartbeat(path: str | None = None) -> None:
+    target = path or _HEARTBEAT_PATH
+    try:
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write(f"{time.time():.0f}\n")
+    except OSError as exc:
+        logger.debug("Could not update heartbeat %s: %s", target, exc)
+
+
+def _remove_heartbeat(path: str | None = None) -> None:
+    target = path or _HEARTBEAT_PATH
+    with contextlib.suppress(OSError):
+        os.remove(target)
+
+
+async def _heartbeat_loop() -> None:
+    while True:
+        _touch_heartbeat()
+        await asyncio.sleep(_HEARTBEAT_INTERVAL_SECS)
 
 
 async def _reset_bot_pools(app: Application) -> None:
@@ -68,11 +98,33 @@ async def _reset_bot_pools(app: Application) -> None:
 
 
 async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if isinstance(context.error, NetworkError):
-        logger.warning("Network error (will retry): %s", context.error)
+    err = context.error
+    if isinstance(err, NetworkError):
+        logger.warning("Network error (will retry): %s", err)
         await _reset_bot_pools(context.application)
         return
-    logger.exception("Unhandled exception", exc_info=context.error)
+    logger.exception("Unhandled exception", exc_info=err)
+    if not config.ALLOWED_USERS or err is None:
+        return
+    sig = f"{type(err).__name__}:{str(err)[:80]}"
+    now = time.monotonic()
+    last = _last_error_alerts.get(sig, 0.0)
+    if last and now - last < _ERROR_ALERT_COOLDOWN_SECS:
+        return
+    if len(_last_error_alerts) >= 64:
+        _last_error_alerts.clear()
+    _last_error_alerts[sig] = now
+    detail = log_util.redact_secrets(common._short(err, limit=240))
+    text = (
+        f"<b>Unhandled bot error</b>\n"
+        f"<code>{reporting.esc(type(err).__name__)}</code>: {reporting.esc(detail)}"
+    )
+    with contextlib.suppress(Exception):
+        await context.bot.send_message(
+            chat_id=config.ALLOWED_USERS[0],
+            text=text,
+            parse_mode="HTML",
+        )
 
 
 _ORPHAN_SWEEP_INTERVAL_SECS = 6 * 3600
@@ -98,6 +150,8 @@ async def _post_init(app: Application) -> None:
         BotCommand("help", "Commands and inline guide"),
     ]
     await app.bot.set_my_commands(commands)
+    _touch_heartbeat()
+    common._spawn_background(_heartbeat_loop())
     if llm.is_configured():
         llm.install_log_buffer()
     # Reclaim space from prior failed sessions — partial files left in
@@ -148,11 +202,13 @@ async def _post_init(app: Application) -> None:
 
 
 async def _shutdown(app: Application) -> None:
+    await common.cancel_background_tasks()
     await metadata.close()
     await providers.close()
     await navidrome.close()
     await llm.close()
     await upload_web.stop()
+    _remove_heartbeat()
 
 
 def _build_app() -> Application:
@@ -262,6 +318,12 @@ def main():
     # papering over a mode that was already wrong. slskd gets the same value
     # through SLSKD_UMASK in compose.
     os.umask(0o002)
+    if not config.TG_TOKEN.strip():
+        logger.error("TG_TOKEN is not set — refusing to start")
+        raise SystemExit(1)
+    if not config.ALLOWED_USERS:
+        logger.error("ALLOWED_USERS is empty — refusing to start")
+        raise SystemExit(1)
     _require_writable_volumes()
 
     if not config.NAVI_LOGIN or not config.NAVI_PASS:

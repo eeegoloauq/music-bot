@@ -4,6 +4,9 @@ services:
     container_name: music-bot
     user: "${MUSICBOT_UID:-1000}:${MUSICBOT_GID:-1000}"
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
     security_opt:
       - no-new-privileges:true
     logging:

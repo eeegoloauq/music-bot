@@ -24,6 +24,7 @@ import config
 from flows import library_actions
 import hygiene
 import journal
+import log_util
 import navidrome
 import providers
 import store
@@ -53,7 +54,7 @@ class RecentLogHandler(logging.Handler):
             msg = self.format(record)
         except Exception:
             msg = record.getMessage()
-        self._entries.append(msg[:300])
+        self._entries.append(log_util.redact_secrets(msg)[:300])
 
     def recent(self, limit: int = 25) -> list[str]:
         items = list(self._entries)
