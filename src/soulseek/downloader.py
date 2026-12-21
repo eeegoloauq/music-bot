@@ -23,6 +23,7 @@ from library.files import (
     _find_existing_track, _sanitize, _track_prefix, _ensure_album_dir,
     _locate_existing_album,
 )
+from library.flac_info import verify_flac_integrity
 from library.tagger import _patch_missing_tags
 from library.importing import (
     run_to_completion, _download_cover, save_cover, cleanup_empty_release_dir,
@@ -275,6 +276,16 @@ async def _download_chosen(
     prefix = _track_prefix(disc, num, album.get("numberOfVolumes", 1))
     ext = chosen.extension if chosen.extension in ("flac", "m4a", "mp3") else "flac"
     dest_path = os.path.join(album_dir, f"{prefix} {track_title}.{ext}")
+
+    if ext == "flac":
+        ok, err = await asyncio.to_thread(verify_flac_integrity, src_path)
+        if not ok:
+            logger.warning("Corrupt FLAC from %s (%s): %s",
+                           chosen.username, chosen.basename, err)
+            with contextlib.suppress(Exception):
+                await slskd.cancel_download(chosen.username, chosen.filename, remove=True)
+            _remove_staging_traces(chosen.username, chosen.filename)
+            raise PeerTransferError(f"corrupt FLAC from peer ({err})")
 
     lyrics = None
     if lyrics_task is not None:

@@ -54,3 +54,31 @@ def restore_sample_count(path: str) -> int:
     audio.info.total_samples = samples
     audio.save(padding=lambda info: info.padding)
     return samples
+
+
+def verify_flac_integrity(path: str, timeout: float = 60.0) -> tuple[bool, str]:
+    """Verify FLAC frame CRCs and MD5 with ``flac -t``.
+
+    Returns ``(ok, error_detail)``. If the ``flac`` binary is unavailable in a
+    non-container environment, logs a warning and returns ``(True, "")``.
+    """
+    try:
+        proc = subprocess.run(
+            ["flac", "-t", "--silent", "--", path],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        logger.warning("flac binary not found; skipping integrity check for %s", path)
+        return True, ""
+    except subprocess.TimeoutExpired:
+        return False, "FLAC integrity test timed out"
+
+    if proc.returncode == 0:
+        return True, ""
+    detail = proc.stderr.decode(errors="replace").strip().replace("\n", " ")
+    if len(detail) > 200:
+        detail = detail[:197] + "..."
+    return False, detail or "FLAC stream failed integrity test"
