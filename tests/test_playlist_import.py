@@ -1,0 +1,164 @@
+"""Tests for Deezer playlist URL parsing, diff preview, and Navidrome playlist creation."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+import catalog_backup
+import config
+from flows import backup, common, downloads
+from metadata import deezer
+import navidrome
+
+
+def test_parse_deezer_playlist_id():
+    assert backup.parse_deezer_playlist_id("https://www.deezer.com/playlist/123456789") == "123456789"
+    assert backup.parse_deezer_playlist_id("https://deezer.com/en/playlist/98765?utm_source=x") == "98765"
+    assert backup.parse_deezer_playlist_id("https://www.deezer.com/ru/playlist/555") == "555"
+    assert backup.parse_deezer_playlist_id("https://www.deezer.com/album/12345") is None
+    assert backup.parse_deezer_playlist_id("https://open.spotify.com/playlist/abc") is None
+
+
+@pytest.mark.asyncio
+async def test_deezer_get_playlist_paginates(monkeypatch):
+    calls = []
+
+    async def fake_get(path, params=None, timeout=8.0):
+        calls.append((path, params))
+        if path == "/playlist/42":
+            return {
+                "id": 42,
+                "title": "Night Drive",
+                "nb_tracks": 2,
+                "tracks": {
+                    "data": [
+                        {"id": 1, "title": "Track One", "artist": {"name": "A"}, "album": {"title": "Alb"}, "isrc": "us123"},
+                    ],
+                    "next": "https://api.deezer.com/playlist/42/tracks?index=1",
+                },
+            }
+        return {
+            "data": [
+                {"id": 1, "title": "Track One", "artist": {"name": "A"}, "album": {"title": "Alb"}},
+                {"id": 2, "title": "Track Two", "artist": {"name": "B"}, "album": {"title": "Alb2"}},
+            ],
+        }
+
+    monkeypatch.setattr(deezer, "_get", fake_get)
+    pl = await deezer.get_playlist("42")
+    assert pl["id"] == "42"
+    assert pl["title"] == "Night Drive"
+    assert [t["id"] for t in pl["tracks"]] == ["1", "2"]
+    assert pl["tracks"][0]["isrc"] == "US123"
+    assert calls[1][0] == "/playlist/42/tracks"
+
+
+@pytest.mark.asyncio
+async def test_handle_playlist_url_shows_diff_and_buttons(monkeypatch):
+    backup._pending_imports.clear()
+    monkeypatch.setattr(config, "NAVI_LOGIN", "user")
+    monkeypatch.setattr(config, "NAVI_PASS", "pass")
+
+    async def fake_pl(pid):
+        assert pid == "42"
+        return {
+            "id": "42",
+            "title": "Chill Mix",
+            "tracks": [
+                {"id": "10", "artist": "Art1", "title": "Have It", "album": "A1", "isrc": ""},
+                {"id": "20", "artist": "Art2", "title": "Need It", "album": "A2", "isrc": ""},
+            ],
+        }
+
+    monkeypatch.setattr(deezer, "get_playlist", fake_pl)
+    monkeypatch.setattr(
+        catalog_backup,
+        "diff_against_library",
+        lambda items: catalog_backup.ImportDiff(total=2, present=[items[0]], missing=[items[1]]),
+    )
+
+    edited = []
+
+    class FakeStatus:
+        async def edit_text(self, text, **kwargs):
+            edited.append((text, kwargs.get("reply_markup")))
+            return self
+
+    class FakeMsg:
+        async def reply_text(self, *_a, **_kw):
+            return FakeStatus()
+
+    update = SimpleNamespace(
+        message=FakeMsg(),
+        effective_chat=SimpleNamespace(id=1),
+        effective_user=SimpleNamespace(id=1),
+    )
+    matched = await backup.handle_playlist_url(update, "https://www.deezer.com/playlist/42")
+    assert matched is True
+    assert edited
+    text, markup = edited[-1]
+    assert "Chill Mix" in text
+    assert "<b>1</b> in library · <b>1</b> missing" in text
+    labels = [btn.text for row in markup.inline_keyboard for btn in row]
+    assert "Download & create playlist (1)" in labels
+    assert "Create from existing (1)" in labels
+    assert "Cancel" in labels
+
+
+@pytest.mark.asyncio
+async def test_run_playlist_import_and_create_downloads_then_saves(monkeypatch):
+    monkeypatch.setattr(config, "NAVI_LOGIN", "user")
+    monkeypatch.setattr(config, "NAVI_PASS", "pass")
+
+    downloaded = []
+    created = []
+    scanned = []
+
+    async def fake_run_track(_io, track_id, force=False):
+        assert force is False
+        downloaded.append(track_id)
+
+    async def fake_scan():
+        scanned.append("start")
+
+    async def fake_wait():
+        scanned.append("wait")
+        return True, {}
+
+    async def fake_search(query, album_count=0, song_count=5):
+        if "Have It" in query:
+            return {"song": [{"id": "s1", "artist": "Art1", "title": "Have It"}]}
+        if "Need It" in query:
+            return {"song": [{"id": "s2", "artist": "Art2", "title": "Need It"}]}
+        return {"song": []}
+
+    async def fake_create(name, song_ids):
+        created.append((name, list(song_ids)))
+
+    monkeypatch.setattr(downloads, "_run_track", fake_run_track)
+    monkeypatch.setattr(navidrome, "start_scan", fake_scan)
+    monkeypatch.setattr(navidrome, "wait_for_scan", fake_wait)
+    monkeypatch.setattr(navidrome, "search", fake_search)
+    monkeypatch.setattr(navidrome, "create_or_replace_playlist", fake_create)
+
+    items = [
+        catalog_backup.ImportItem(kind="track", artist="Art1", title="Have It", deezer_track_id="10"),
+        catalog_backup.ImportItem(kind="track", artist="Art2", title="Need It", deezer_track_id="20"),
+    ]
+    missing = [items[1]]
+
+    final_texts = []
+
+    class FakeStatus:
+        async def edit_text(self, text, **kwargs):
+            final_texts.append(text)
+            return self
+
+    await backup._run_playlist_import_and_create(
+        common.ChatIO(SimpleNamespace(), 1), FakeStatus(), "Chill Mix", items, missing,
+    )
+    assert downloaded == ["20"]
+    assert scanned == ["start", "wait"]
+    assert created == [("Chill Mix", ["s1", "s2"])]
+    assert "<b>2</b>/2 tracks matched" in final_texts[-1]

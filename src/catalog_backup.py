@@ -237,6 +237,7 @@ class ImportItem:
     album: str = ""
     isrc: str = ""
     deezer_album_id: str = ""
+    deezer_track_id: str = ""
 
     @property
     def label(self) -> str:

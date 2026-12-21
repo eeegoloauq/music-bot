@@ -123,6 +123,48 @@ async def get_album_by_upc(upc: str) -> dict:
     return await _get(f"/album/upc:{upc}")
 
 
+async def get_playlist(playlist_id: str, max_tracks: int = 500) -> dict:
+    """Fetch a public Deezer playlist title and ordered track list."""
+    data = await _get(f"/playlist/{playlist_id}")
+    title = str(data.get("title") or f"Playlist {playlist_id}").strip()
+    embedded = (data.get("tracks") or {}).get("data") or []
+    tracks_raw = list(embedded)
+    expected = int(data.get("nb_tracks") or len(tracks_raw))
+    has_more = bool((data.get("tracks") or {}).get("next")) or len(tracks_raw) < expected
+
+    while has_more and len(tracks_raw) < max_tracks:
+        page = await _get(
+            f"/playlist/{playlist_id}/tracks",
+            params={"index": len(tracks_raw), "limit": 100},
+        )
+        batch = page.get("data") or []
+        if not batch:
+            break
+        tracks_raw.extend(batch)
+        has_more = bool(page.get("next"))
+
+    tracks = []
+    seen: set[str] = set()
+    for t in tracks_raw[:max_tracks]:
+        tid = str(t.get("id") or "").strip()
+        name = str(t.get("title") or "").strip()
+        if not name or (tid and tid in seen):
+            continue
+        if tid:
+            seen.add(tid)
+        artist = str((t.get("artist") or {}).get("name") or "").strip()
+        album = str((t.get("album") or {}).get("title") or "").strip()
+        isrc = str(t.get("isrc") or "").strip().upper()
+        tracks.append({
+            "id": tid,
+            "artist": artist,
+            "title": name,
+            "album": album,
+            "isrc": isrc,
+        })
+    return {"id": str(playlist_id), "title": title, "tracks": tracks}
+
+
 # --- search ---------------------------------------------------------------
 
 async def search_albums(query: str, limit: int = 5) -> list[dict]:

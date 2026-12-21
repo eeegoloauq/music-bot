@@ -490,6 +490,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     music_matches = _MUSIC_LINK_RE.findall(text)
     if music_matches:
         for url in music_matches:
+            if await backup.handle_playlist_url(update, url):
+                continue
             await downloads._resolve_and_download(update, url, force=force)
 
 

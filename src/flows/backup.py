@@ -6,6 +6,7 @@ import contextlib
 from io import BytesIO
 import logging
 import os
+import re
 import uuid
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaDocument, Update
@@ -16,6 +17,8 @@ import catalog_backup
 import config
 from flows import common, downloads
 import metadata
+from metadata import deezer
+import navidrome
 import providers
 import reporting
 
@@ -23,6 +26,15 @@ logger = logging.getLogger(__name__)
 
 _MAX_IMPORT_BYTES = 10 * 1024 * 1024  # 10 MB
 _MAX_PENDING_IMPORTS = 50
+_DEEZER_PLAYLIST_URL_RE = re.compile(
+    r"https?://(?:www\.)?deezer\.com/(?:[a-z]{2}/)?playlist/(\d+)",
+    re.IGNORECASE,
+)
+
+
+def parse_deezer_playlist_id(url: str) -> str | None:
+    m = _DEEZER_PLAYLIST_URL_RE.search(url or "")
+    return m.group(1) if m else None
 
 # token -> {"owner": int, "chat": int, "filename": str, "missing": list[ImportItem]}
 _pending_imports: OrderedDict[str, dict] = OrderedDict()
@@ -231,6 +243,242 @@ async def _run_import_queue(io: common.ChatIO, status_msg, filename: str, missin
     await common.safe_edit(status_msg, "\n".join(lines), final=True, parse_mode="HTML")
 
 
+async def _resolve_song_ids_in_navidrome(
+    items: list[catalog_backup.ImportItem],
+) -> tuple[list[str], int]:
+    """Match playlist ImportItems to Navidrome song IDs, preserving order."""
+    song_ids: list[str] = []
+    seen: set[str] = set()
+    unmatched = 0
+    for item in items:
+        query = f"{item.artist} {item.title}".strip()
+        if not query:
+            unmatched += 1
+            continue
+        try:
+            res = await navidrome.search(query, album_count=0, song_count=5)
+        except Exception:
+            unmatched += 1
+            continue
+        songs = res.get("song") or []
+        if isinstance(songs, dict):
+            songs = [songs]
+        want_artist = catalog_backup._norm(item.artist)
+        want_title = catalog_backup._norm(item.title)
+        match = None
+        for song in songs:
+            s_title = catalog_backup._norm(song.get("title") or "")
+            s_artist = catalog_backup._norm(song.get("artist") or "")
+            if s_title == want_title and (not want_artist or s_artist == want_artist):
+                match = song
+                break
+        if match is None and songs:
+            for song in songs:
+                if catalog_backup._norm(song.get("title") or "") == want_title:
+                    match = song
+                    break
+        sid = str(match.get("id") or "") if match else ""
+        if not sid:
+            unmatched += 1
+            continue
+        if sid not in seen:
+            seen.add(sid)
+            song_ids.append(sid)
+    return song_ids, unmatched
+
+
+async def _create_playlist_from_items(
+    status_msg,
+    name: str,
+    items: list[catalog_backup.ImportItem],
+    *,
+    header: str = "",
+) -> None:
+    if not (config.NAVI_LOGIN and config.NAVI_PASS):
+        await common.safe_edit(
+            status_msg,
+            f"{header}\nNavidrome is not configured — skipping playlist creation.".strip(),
+            final=True,
+            parse_mode="HTML",
+        )
+        return
+    await common.safe_edit(
+        status_msg,
+        f"Matching {len(items)} tracks in Navidrome for <b>{reporting.esc(name)}</b>…",
+        final=False,
+        parse_mode="HTML",
+    )
+    song_ids, unmatched = await _resolve_song_ids_in_navidrome(items)
+    if not song_ids:
+        await common.safe_edit(
+            status_msg,
+            f"No tracks from <b>{reporting.esc(name)}</b> were found in Navidrome.",
+            final=True,
+            parse_mode="HTML",
+        )
+        return
+    try:
+        await navidrome.create_or_replace_playlist(name, song_ids)
+    except Exception as exc:
+        logger.exception("Failed to create playlist %s", name)
+        await common.safe_edit(
+            status_msg,
+            f"Could not save playlist <b>{reporting.esc(name)}</b>: {reporting.esc(common._short(exc))}",
+            final=True,
+            parse_mode="HTML",
+        )
+        return
+    lines = []
+    if header:
+        lines.append(header)
+    lines.append(
+        f"Playlist <b>{reporting.esc(name)}</b> saved: "
+        f"<b>{len(song_ids)}</b>/{len(items)} tracks matched"
+        + (f" ({unmatched} unmatched)" if unmatched else "")
+    )
+    await common.safe_edit(status_msg, "\n".join(lines), final=True, parse_mode="HTML")
+
+
+async def _run_playlist_import_and_create(
+    io: common.ChatIO,
+    status_msg,
+    name: str,
+    items: list[catalog_backup.ImportItem],
+    missing: list[catalog_backup.ImportItem],
+) -> None:
+    done = 0
+    failed = 0
+    not_found = 0
+    async with common.track_background_job("playlist"):
+        for idx, item in enumerate(missing, start=1):
+            track_id = item.deezer_track_id
+            if not track_id:
+                resolved = await _resolve_item_to_deezer(item)
+                track_id = resolved[1] if resolved and resolved[0] == "track" else ""
+            if not track_id:
+                not_found += 1
+                continue
+            await common.safe_edit(
+                status_msg,
+                f"<b>{reporting.esc(name)}</b>\n"
+                f"Downloading track {idx}/{len(missing)}: {reporting.esc(item.label[:70])}",
+                final=False,
+                parse_mode="HTML",
+            )
+            try:
+                await downloads._run_track(io, track_id, force=False)
+                done += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Playlist track failed (%s): %s", item.label, exc)
+                failed += 1
+
+        if config.NAVI_LOGIN and config.NAVI_PASS and done > 0:
+            await common.safe_edit(
+                status_msg,
+                f"Scanning Navidrome for <b>{reporting.esc(name)}</b>…",
+                final=False,
+                parse_mode="HTML",
+            )
+            with contextlib.suppress(Exception):
+                await navidrome.start_scan()
+                await navidrome.wait_for_scan()
+
+        header = (
+            f"Downloaded <b>{done}</b>/{len(missing)} missing tracks"
+            + (f" · {failed} failed" if failed else "")
+            + (f" · {not_found} not found" if not_found else "")
+        )
+        await _create_playlist_from_items(status_msg, name, items, header=header)
+
+
+async def handle_playlist_url(update: Update, url: str) -> bool:
+    """Handle a pasted Deezer playlist URL. Returns True if it matched."""
+    playlist_id = parse_deezer_playlist_id(url)
+    if not playlist_id:
+        return False
+    msg = update.message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not msg or not chat or not user:
+        return True
+
+    status_msg = await common.safe_send(msg, "Fetching playlist…")
+    try:
+        pl = await deezer.get_playlist(playlist_id)
+    except Exception as exc:
+        await common.safe_edit(
+            status_msg,
+            f"Could not fetch playlist: {common._short(exc)}",
+            final=True,
+        )
+        return True
+
+    name = pl["title"]
+    items = [
+        catalog_backup.ImportItem(
+            kind="track",
+            artist=t["artist"],
+            title=t["title"],
+            album=t["album"],
+            isrc=t["isrc"],
+            deezer_track_id=t["id"],
+        )
+        for t in pl["tracks"]
+    ]
+    if not items:
+        await common.safe_edit(status_msg, f"Playlist <b>{reporting.esc(name)}</b> is empty.",
+                               final=True, parse_mode="HTML")
+        return True
+
+    diff = await asyncio.to_thread(catalog_backup.diff_against_library, items)
+    token = uuid.uuid4().hex[:12]
+    _store_pending(token, {
+        "owner": user.id,
+        "chat": chat.id,
+        "filename": name,
+        "playlist_name": name,
+        "items": items,
+        "missing": diff.missing,
+    })
+
+    lines = [
+        f"<b>Playlist</b> · {reporting.esc(name)}",
+        f"<b>{diff.total}</b> tracks · <b>{len(diff.present)}</b> in library · <b>{len(diff.missing)}</b> missing",
+    ]
+    if diff.missing:
+        lines.append("")
+        for item in diff.missing[:10]:
+            lines.append(f"  {reporting.esc(item.label[:80])}")
+        if len(diff.missing) > 10:
+            lines.append(f"  +{len(diff.missing) - 10} more")
+
+    rows: list[list[InlineKeyboardButton]] = []
+    if diff.missing:
+        rows.append([InlineKeyboardButton(
+            f"Download & create playlist ({len(diff.missing)})",
+            callback_data=f"backup:pldl:{token}",
+        )])
+    if diff.present and config.NAVI_LOGIN and config.NAVI_PASS:
+        label = (
+            "Create playlist in Navidrome"
+            if not diff.missing
+            else f"Create from existing ({len(diff.present)})"
+        )
+        rows.append([InlineKeyboardButton(label, callback_data=f"backup:plonly:{token}")])
+    rows.append([InlineKeyboardButton("Cancel", callback_data=f"backup:cancel:{token}")])
+
+    await common.safe_edit(
+        status_msg,
+        "\n".join(lines),
+        final=True,
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+    return True
+
+
 @common.authorized
 async def handle_backup_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -253,6 +501,43 @@ async def handle_backup_callback(update: Update, context: ContextTypes.DEFAULT_T
 
     if action == "cancel":
         await common.safe_edit(query.message, "Import cancelled.", final=True)
+        return
+
+    if action == "plonly":
+        await common.safe_edit(query.message, "Preparing playlist…", final=False)
+        common._spawn_background(
+            _create_playlist_from_items(
+                query.message, pending["playlist_name"], pending["items"],
+            )
+        )
+        return
+
+    if action == "pldl":
+        status = await providers.check()
+        if not status.ready:
+            await common.safe_edit(
+                query.message,
+                f"{status.message}\nConfigure a download provider to fetch missing tracks.",
+                final=True,
+                reply_markup=common._provider_actions(),
+            )
+            return
+        await common.safe_edit(
+            query.message,
+            f"Starting playlist import for <b>{reporting.esc(pending['playlist_name'])}</b>…",
+            final=False,
+            parse_mode="HTML",
+        )
+        io = common.ChatIO(context.bot, update.effective_chat.id)
+        common._spawn_background(
+            _run_playlist_import_and_create(
+                io,
+                query.message,
+                pending["playlist_name"],
+                pending["items"],
+                pending["missing"],
+            )
+        )
         return
 
     if action == "import":

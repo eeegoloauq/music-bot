@@ -280,7 +280,7 @@ def _build_app() -> Application:
     app.add_handler(CallbackQueryHandler(handlers._handle_album_callback, pattern=r"^album:(open|preview|maintain):"))
     app.add_handler(CallbackQueryHandler(handlers._handle_retag_callback, pattern=r"^retag:(confirm|stop):"))
     app.add_handler(CallbackQueryHandler(retag._handle_undo_callback, pattern=r"^undo:[a-f0-9]{12}$"))
-    app.add_handler(CallbackQueryHandler(backup.handle_backup_callback, pattern=r"^backup:(import|cancel):[a-f0-9]{12}$"))
+    app.add_handler(CallbackQueryHandler(backup.handle_backup_callback, pattern=r"^backup:(import|cancel|pldl|plonly):[a-f0-9]{12}$"))
     app.add_handler(CallbackQueryHandler(radar_flow.handle_radar_callback, pattern=r"^radar:"))
     app.add_handler(CallbackQueryHandler(upload_flow._upload_choices.list_pending, pattern=r"^uploads:pending$"))
     app.add_handler(CommandHandler("import", upload_flow._upload_choices.manual))
