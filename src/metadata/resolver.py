@@ -32,6 +32,10 @@ _SPOTIFY_RE = re.compile(
     r"open\.spotify\.com/(?:intl-[a-z]{2}/)?(album|track)/([A-Za-z0-9]+)",
     re.IGNORECASE,
 )
+_SPOTIFY_PLAYLIST_RE = re.compile(
+    r"open\.spotify\.com/(?:intl-[a-z]{2}/)?playlist/([A-Za-z0-9]+)",
+    re.IGNORECASE,
+)
 # Apple URL: /album/<slug>/<album_id>(?i=<track_id>)?
 _APPLE_RE = re.compile(
     r"music\.apple\.com/[a-z]{2}/album/[^/]+/(\d+)(?:\?i=(\d+))?",
@@ -149,6 +153,67 @@ def _spotify_embed_artist_title(html: str) -> tuple[str, str]:
         return artist.strip(), title
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         return "", ""
+
+
+def parse_spotify_playlist_id(url: str) -> str | None:
+    m = _SPOTIFY_PLAYLIST_RE.search(url or "")
+    return m.group(1) if m else None
+
+
+def _parse_spotify_embed_playlist(html: str, playlist_id: str) -> dict | None:
+    """Extract title and tracks from a Spotify embed playlist page JSON."""
+    m = _NEXT_DATA_RE.search(html or "")
+    if not m:
+        return None
+    try:
+        entity = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    title = str(entity.get("name") or entity.get("title") or f"Playlist {playlist_id}").strip()
+    raw_tracks = entity.get("trackList") or []
+    tracks = []
+    for entry in raw_tracks:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("title") or "").replace("\xa0", " ").strip()
+        subtitle = str(entry.get("subtitle") or "").replace("\xa0", " ").strip()
+        artist = subtitle.split(",", 1)[0].strip() if subtitle else ""
+        if not name:
+            continue
+        tracks.append({
+            "id": "",
+            "artist": artist,
+            "title": name,
+            "album": "",
+            "isrc": "",
+        })
+    return {
+        "id": str(playlist_id),
+        "title": title,
+        "tracks": tracks,
+        "truncated": len(raw_tracks) >= 100,
+    }
+
+
+async def fetch_spotify_playlist(url: str) -> dict | None:
+    """Fetch a public Spotify playlist via its embed page (up to ~100 tracks)."""
+    playlist_id = parse_spotify_playlist_id(url)
+    if not playlist_id:
+        return None
+    embed_url = f"https://open.spotify.com/embed/playlist/{playlist_id}"
+    session = await _get_session()
+    async with session.get(
+        embed_url,
+        headers={"User-Agent": _BROWSER_UA, "Accept": "text/html"},
+        timeout=aiohttp.ClientTimeout(total=10),
+    ) as r:
+        if r.status != 200:
+            raise RuntimeError(f"Spotify embed returned HTTP {r.status}")
+        html = await r.text()
+    pl = _parse_spotify_embed_playlist(html, playlist_id)
+    if pl is None:
+        raise RuntimeError("Could not parse Spotify playlist embed page")
+    return pl
 
 
 async def _resolve_spotify(url: str) -> tuple[str, str] | None:

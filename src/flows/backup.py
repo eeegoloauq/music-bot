@@ -17,7 +17,7 @@ import catalog_backup
 import config
 from flows import common, downloads
 import metadata
-from metadata import deezer
+from metadata import deezer, resolver
 import navidrome
 import providers
 import reporting
@@ -394,9 +394,10 @@ async def _run_playlist_import_and_create(
 
 
 async def handle_playlist_url(update: Update, url: str) -> bool:
-    """Handle a pasted Deezer playlist URL. Returns True if it matched."""
-    playlist_id = parse_deezer_playlist_id(url)
-    if not playlist_id:
+    """Handle a pasted Deezer or Spotify playlist URL. Returns True if it matched."""
+    deezer_pid = parse_deezer_playlist_id(url)
+    spotify_pid = None if deezer_pid else resolver.parse_spotify_playlist_id(url)
+    if not deezer_pid and not spotify_pid:
         return False
     msg = update.message
     chat = update.effective_chat
@@ -406,7 +407,12 @@ async def handle_playlist_url(update: Update, url: str) -> bool:
 
     status_msg = await common.safe_send(msg, "Fetching playlist…")
     try:
-        pl = await deezer.get_playlist(playlist_id)
+        if deezer_pid:
+            pl = await deezer.get_playlist(deezer_pid)
+        else:
+            pl = await resolver.fetch_spotify_playlist(url)
+            if pl is None:
+                raise RuntimeError("Playlist not found")
     except Exception as exc:
         await common.safe_edit(
             status_msg,
@@ -447,6 +453,8 @@ async def handle_playlist_url(update: Update, url: str) -> bool:
         f"<b>Playlist</b> · {reporting.esc(name)}",
         f"<b>{diff.total}</b> tracks · <b>{len(diff.present)}</b> in library · <b>{len(diff.missing)}</b> missing",
     ]
+    if pl.get("truncated"):
+        lines.append("<i>Spotify embed returns up to 100 tracks; export CSV for larger playlists.</i>")
     if diff.missing:
         lines.append("")
         for item in diff.missing[:10]:

@@ -63,7 +63,7 @@ Additional shortcuts:
 - **`/maintain`** (or **Edit fields** inside `/library`) lets you toggle **Titles**, **Genres**, **Lyrics** (synced via [LRCLIB](https://lrclib.net/), preserving plain text), and **Artwork** (embedded + `cover.jpg`). Tap Lyrics or Artwork twice to switch from **fill** to **replace**.
 - Previews are scoped to the initiating user/chat, expire after 2 hours, and refuse to apply if files changed on disk. Confirmation applies the exact previewed values and triggers a Navidrome scan.
 - Selected maintenance requires write access and refuses hard-linked files or access ACLs ([details](volume-permissions.md#maintenance-replacement-semantics)).
-- **`/backup`** sends `library.json` and `library.md` (and runs on a schedule when enabled). Sending a `.json`, `.csv`, `.m3u`, or `.m3u8` file to the bot diffs it against the library and offers to queue missing tracks. Pasting a public Deezer playlist URL (`deezer.com/playlist/<id>`) does the same and can create or update the Navidrome playlist after downloading.
+- **`/backup`** sends `library.json` and `library.md` (and runs on a schedule when enabled). Sending a `.json`, `.csv`, `.m3u`, or `.m3u8` file to the bot diffs it against the library and offers to queue missing tracks. Pasting a public Deezer (`deezer.com/playlist/<id>`) or Spotify (`open.spotify.com/playlist/<id>`, up to 100 tracks via embed) playlist URL does the same and can create or update the Navidrome playlist after downloading.
 
 ## Importing your own files
 

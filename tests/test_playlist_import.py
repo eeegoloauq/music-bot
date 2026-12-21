@@ -213,3 +213,85 @@ async def test_run_import_queue_uses_run_album_and_run_track(monkeypatch):
     await backup._run_import_queue(common.ChatIO(SimpleNamespace(), 1), status, "list.json", items)
     assert called == [("album", True, "100", False), ("track", True, "200", False)]
 
+
+def test_parse_spotify_playlist_embed_json():
+    import json
+    from metadata import resolver
+
+    assert resolver.parse_spotify_playlist_id("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x") == "37i9dQZF1DXcBWIGoYBM5M"
+    assert resolver.parse_spotify_playlist_id("https://open.spotify.com/intl-ru/playlist/abc123") == "abc123"
+    assert resolver.parse_spotify_playlist_id("https://open.spotify.com/album/abc123") is None
+
+    payload = {
+        "props": {
+            "pageProps": {
+                "state": {
+                    "data": {
+                        "entity": {
+                            "name": "Late Night",
+                            "trackList": [
+                                {"title": "Intro\xa0Song", "subtitle": "Artist\xa0One, Guest"},
+                                {"title": "Second", "subtitle": "Artist Two"},
+                            ],
+                        }
+                    }
+                }
+            }
+        }
+    }
+    html = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(payload)}</script>'
+    pl = resolver._parse_spotify_embed_playlist(html, "abc123")
+    assert pl["title"] == "Late Night"
+    assert pl["truncated"] is False
+    assert [(t["artist"], t["title"]) for t in pl["tracks"]] == [
+        ("Artist One", "Intro Song"),
+        ("Artist Two", "Second"),
+    ]
+    assert resolver._parse_spotify_embed_playlist("<html>no data</html>", "abc123") is None
+
+
+@pytest.mark.asyncio
+async def test_handle_spotify_playlist_url_shows_truncation_note(monkeypatch):
+    from metadata import resolver
+
+    backup._pending_imports.clear()
+    monkeypatch.setattr(config, "NAVI_LOGIN", "user")
+    monkeypatch.setattr(config, "NAVI_PASS", "pass")
+
+    async def fake_sp(_url):
+        return {
+            "id": "sp1",
+            "title": "Big Mix",
+            "truncated": True,
+            "tracks": [{"id": "", "artist": "Art", "title": "Song", "album": "", "isrc": ""}],
+        }
+
+    monkeypatch.setattr(resolver, "fetch_spotify_playlist", fake_sp)
+    monkeypatch.setattr(
+        catalog_backup,
+        "diff_against_library",
+        lambda items: catalog_backup.ImportDiff(total=1, present=[], missing=list(items)),
+    )
+
+    edited = []
+
+    class FakeStatus:
+        async def edit_text(self, text, **kwargs):
+            edited.append(text)
+            return self
+
+    class FakeMsg:
+        async def reply_text(self, *_a, **_kw):
+            return FakeStatus()
+
+    update = SimpleNamespace(
+        message=FakeMsg(),
+        effective_chat=SimpleNamespace(id=1),
+        effective_user=SimpleNamespace(id=1),
+    )
+    matched = await backup.handle_playlist_url(update, "https://open.spotify.com/playlist/sp1")
+    assert matched is True
+    assert "Big Mix" in edited[-1]
+    assert "up to 100 tracks" in edited[-1]
+
+
