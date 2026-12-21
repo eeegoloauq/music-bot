@@ -162,3 +162,54 @@ async def test_run_playlist_import_and_create_downloads_then_saves(monkeypatch):
     assert scanned == ["start", "wait"]
     assert created == [("Chill Mix", ["s1", "s2"])]
     assert "<b>2</b>/2 tracks matched" in final_texts[-1]
+
+
+def test_music_link_regex_matches_supported_hosts_only():
+    from flows import handlers
+
+    assert handlers._MUSIC_LINK_RE.search("https://open.spotify.com/track/abc")
+    assert handlers._MUSIC_LINK_RE.search("https://www.deezer.com/playlist/42")
+    assert handlers._MUSIC_LINK_RE.search("https://music.apple.com/us/album/foo/123")
+    assert handlers._MUSIC_LINK_RE.search("https://youtu.be/dQw4w9WgXcQ")
+    assert handlers._MUSIC_LINK_RE.search("https://listen.tidal.com/album/123")
+    assert handlers._MUSIC_LINK_RE.search("https://www.shazam.com/song/123")
+
+    for dead in (
+        "https://odesli.co/abc",
+        "https://song.link/s/abc",
+        "https://album.link/i/123",
+        "https://spotify.link/xyz",
+        "https://soundcloud.com/a/b",
+        "https://music.amazon.com/albums/B001",
+    ):
+        assert handlers._MUSIC_LINK_RE.search(dead) is None, dead
+
+
+@pytest.mark.asyncio
+async def test_run_import_queue_uses_run_album_and_run_track(monkeypatch):
+    import providers
+
+    called = []
+    monkeypatch.setattr(downloads, "_prepare_download", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        downloads, "_run_album",
+        lambda io, rid, force=False: called.append(("album", isinstance(io, common.ChatIO), rid, force)),
+    )
+    monkeypatch.setattr(
+        downloads, "_run_track",
+        lambda io, rid, force=False: called.append(("track", isinstance(io, common.ChatIO), rid, force)),
+    )
+    monkeypatch.setattr(common, "_spawn_run", lambda coro, _io, _what: coro)
+
+    items = [
+        catalog_backup.ImportItem(kind="album", artist="A", title="Alb", deezer_album_id="100"),
+        catalog_backup.ImportItem(kind="track", artist="B", title="Trk"),
+    ]
+    monkeypatch.setattr(
+        backup, "_resolve_item_to_deezer",
+        AsyncMock(side_effect=[("album", "100"), ("track", "200")]),
+    )
+    status = SimpleNamespace(edit_text=AsyncMock(return_value=None))
+    await backup._run_import_queue(common.ChatIO(SimpleNamespace(), 1), status, "list.json", items)
+    assert called == [("album", True, "100", False), ("track", True, "200", False)]
+

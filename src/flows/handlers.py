@@ -38,13 +38,10 @@ _FORCE_RE = re.compile(r"\b(re|force|redownload)\b", re.IGNORECASE)
 _MUSIC_LINK_RE = re.compile(
     r"https?://(?:"
     r"(?:listen\.|www\.)?tidal\.com"
-    r"|open\.spotify\.com|spotify\.link"
+    r"|open\.spotify\.com"
     r"|music\.apple\.com"
     r"|(?:www\.)?deezer\.com"
     r"|(?:music\.|www\.|m\.)?youtube\.com|youtu\.be"
-    r"|(?:www\.)?song\.link|(?:www\.)?odesli\.co|(?:www\.)?album\.link"
-    r"|soundcloud\.com"
-    r"|music\.amazon\.com"
     r"|(?:www\.)?shazam\.com"
     r")/\S+",
     re.IGNORECASE,

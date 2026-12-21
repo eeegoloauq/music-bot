@@ -229,9 +229,9 @@ async def _run_import_queue(io: common.ChatIO, status_msg, filename: str, missin
             skipped += 1
             continue
         coro = (
-            downloads._download_album(io, release_id, force=False)
+            downloads._run_album(io, release_id, force=False)
             if kind == "album"
-            else downloads._download_track(io, release_id, force=False)
+            else downloads._run_track(io, release_id, force=False)
         )
         common._spawn_run(coro, io, f"import {kind} {release_id}")
         queued += 1

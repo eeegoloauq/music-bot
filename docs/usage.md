@@ -63,7 +63,7 @@ Additional shortcuts:
 - **`/maintain`** (or **Edit fields** inside `/library`) lets you toggle **Titles**, **Genres**, **Lyrics** (synced via [LRCLIB](https://lrclib.net/), preserving plain text), and **Artwork** (embedded + `cover.jpg`). Tap Lyrics or Artwork twice to switch from **fill** to **replace**.
 - Previews are scoped to the initiating user/chat, expire after 2 hours, and refuse to apply if files changed on disk. Confirmation applies the exact previewed values and triggers a Navidrome scan.
 - Selected maintenance requires write access and refuses hard-linked files or access ACLs ([details](volume-permissions.md#maintenance-replacement-semantics)).
-- **`/backup`** sends `library.json` and `library.md` (and runs on a schedule when enabled). Sending a `.json`, `.csv`, `.m3u`, or `.m3u8` file to the bot diffs it against the library and offers to queue missing tracks.
+- **`/backup`** sends `library.json` and `library.md` (and runs on a schedule when enabled). Sending a `.json`, `.csv`, `.m3u`, or `.m3u8` file to the bot diffs it against the library and offers to queue missing tracks. Pasting a public Deezer playlist URL (`deezer.com/playlist/<id>`) does the same and can create or update the Navidrome playlist after downloading.
 
 ## Importing your own files
 
@@ -90,7 +90,7 @@ Unfinished uploads stay in staging across restarts without startup spam; run `/u
 Enable Soulseek via `slskd` ([provider guide](providers/soulseek.md)), then paste any Tidal, Spotify, Apple Music, Deezer, Shazam, or YouTube link:
 - Checks the local library first; queues multiple links in order.
 - Add `re` after a link to force a re-download (keeps a backup until the replacement succeeds).
-- Prefers lossless with optional lossy fallback; tap **Cancel** at any stage (already-saved tracks stay).
+- Prefers lossless with optional lossy fallback; verifies downloaded FLACs with `flac -t` before filing (falling back to another peer on corruption); tap **Cancel** at any stage (already-saved tracks stay).
 - On a miss, choose **Search peers**, **Manual import**, **Retry in N days** (`/wishlist`), or **Cancel**.
 - Cover art is written only after audio lands in the library, so failed or cancelled runs leave no cover-only folders.
 
