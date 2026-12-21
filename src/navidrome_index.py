@@ -76,12 +76,13 @@ def _extract_isrc(tags: dict) -> str:
         return ""
     for key in ("isrc", "ISRC"):
         val = tags.get(key)
-        if isinstance(val, list) and val:
-            first = str(val[0] or "").strip().upper()
-            if first:
-                return first
-        elif isinstance(val, str) and val.strip():
-            return val.strip().upper()
+        candidates = val if isinstance(val, list) else ([val] if val is not None else [])
+        for item in candidates:
+            if isinstance(item, dict):
+                item = item.get("value") if "value" in item else item.get("VALUE")
+            text = str(item or "").strip().upper()
+            if text:
+                return text
     return ""
 
 

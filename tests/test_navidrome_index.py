@@ -67,7 +67,7 @@ def _seed_db(db_path, music_dir) -> None:
             "2001",
             2001,
             "https://www.deezer.com/album/302127 · music-bot",
-            json.dumps({"isrc": ["GBDUW0000053"]}),
+            json.dumps({"isrc": [{"id": "4EW6ZORoE5C1tvxhpF8qyP", "value": "gbduw0000053"}]}),
             320.4,
             30_000_000,
             "flac",
@@ -87,7 +87,7 @@ def _seed_db(db_path, music_dir) -> None:
             "2001",
             2001,
             "https://www.deezer.com/album/302127 · music-bot",
-            json.dumps({"isrc": ["GBDUW0000054"]}),
+            json.dumps({"isrc": [{"id": "5DCF1EQONAVELS4INHN9FU", "value": "GBDUW0000054"}]}),
             207.2,
             22_000_000,
             "flac",
@@ -209,6 +209,18 @@ def test_missing_rows_excluded_and_music_dir_mismatch_falls_back(monkeypatch, tm
     assert navidrome_index._normalize_rel_path("/Daft Punk/Discovery/01.flac", str(music_dir)) == os.path.join(
         "Daft Punk", "Discovery", "01.flac"
     )
+
+
+def test_extract_isrc_handles_navidrome_object_and_legacy_shapes():
+    assert navidrome_index._extract_isrc({
+        "isrc": [{"id": "4EW6ZORoE5C1tvxhpF8qyP", "value": "delj81932941"}],
+    }) == "DELJ81932941"
+    assert navidrome_index._extract_isrc({
+        "isrc": {"id": "abc", "value": "qt3f42665716"},
+    }) == "QT3F42665716"
+    assert navidrome_index._extract_isrc({"isrc": ["us1234567890"]}) == "US1234567890"
+    assert navidrome_index._extract_isrc({"isrc": "us1234567890"}) == "US1234567890"
+    assert navidrome_index._extract_isrc({"isrc": [{"id": "empty", "value": ""}]}) == ""
 
 
 async def test_catalog_backup_and_playlists_use_navidrome_db(monkeypatch, tmp_path):
