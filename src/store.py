@@ -13,7 +13,7 @@ from typing import Iterator
 
 import config
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS radar_artists (

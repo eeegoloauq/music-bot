@@ -1,6 +1,7 @@
 """Unit tests for the shared SQLite state store (src/store.py)."""
 
 from datetime import datetime, timedelta, timezone
+import sqlite3
 
 import config
 import store
@@ -129,3 +130,31 @@ def test_hygiene_ignores(monkeypatch, tmp_path):
     assert len(store.list_hygiene_ignores()) == 1
     assert store.remove_hygiene_ignore("missing_art:A/B") is True
     assert store.is_hygiene_ignored("missing_art:A/B") is False
+
+
+def test_migrates_v2_db_missing_kv_state(monkeypatch, tmp_path):
+    db = tmp_path / "state" / "musicbot.db"
+    db.parent.mkdir(parents=True)
+    # Simulate an existing deployed DB at SCHEMA_VERSION 2 before kv_state existed.
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE radar_artists (artist_key TEXT PRIMARY KEY, display_name TEXT NOT NULL);
+        PRAGMA user_version = 2;
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(config, "STATE_DB_PATH", str(db))
+    assert store.get_kv("rewind_sent:2026") is None
+    store.set_kv("rewind_sent:2026", "1")
+    assert store.get_kv("rewind_sent:2026") == "1"
+
+    conn = sqlite3.connect(db)
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    assert version == store.SCHEMA_VERSION == 3
+    assert "kv_state" in tables
+
