@@ -188,3 +188,55 @@ async def test_scheduled_backup_shows_start_status_and_handles_failure(monkeypat
     assert "Scheduled backup failed" in events[1][1]
     assert "navidrome timeout" in events[1][1]
 
+
+@pytest.mark.asyncio
+async def test_wait_for_provider_ready_runs_cleanup_and_resume_once(monkeypatch):
+    from flows import downloads
+    import providers
+
+    statuses = iter([
+        providers.ProviderStatus("unavailable", "starting"),
+        providers.ProviderStatus("ready", "ok"),
+    ])
+    spawned = []
+    sleeps = []
+
+    async def fake_sleep(delay):
+        sleeps.append(delay)
+
+    async def fake_check():
+        return next(statuses)
+
+    monkeypatch.setattr(bot, "_PROVIDER_BOOT_RETRY_DELAYS", (0.1, 0.2, 0.3))
+    monkeypatch.setattr(bot.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(providers, "check", fake_check)
+    monkeypatch.setattr(providers, "cleanup_orphan_staging", lambda: "cleanup")
+    monkeypatch.setattr(downloads, "_resume_pending", lambda app: "resume")
+    monkeypatch.setattr(common, "_spawn_background", spawned.append)
+
+    await bot._wait_for_provider_ready(SimpleNamespace())
+    assert sleeps == [0.1, 0.2]
+    assert spawned == ["cleanup", "resume"]
+
+
+@pytest.mark.asyncio
+async def test_wait_for_provider_ready_stops_on_misconfigured(monkeypatch):
+    import providers
+
+    spawned = []
+
+    async def fake_sleep(delay):
+        return None
+
+    async def fake_check():
+        return providers.ProviderStatus("misconfigured", "missing host")
+
+    monkeypatch.setattr(bot, "_PROVIDER_BOOT_RETRY_DELAYS", (0.1, 0.2))
+    monkeypatch.setattr(bot.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(providers, "check", fake_check)
+    monkeypatch.setattr(common, "_spawn_background", spawned.append)
+
+    await bot._wait_for_provider_ready(SimpleNamespace())
+    assert spawned == []
+
+

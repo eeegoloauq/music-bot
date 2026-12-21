@@ -128,6 +128,28 @@ async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 _ORPHAN_SWEEP_INTERVAL_SECS = 6 * 3600
+_PROVIDER_BOOT_RETRY_DELAYS = (2.0, 4.0, 8.0, 15.0, 30.0, 30.0, 30.0)
+
+
+async def _wait_for_provider_ready(app: Application) -> None:
+    """Retry transient startup unavailability without blocking bot startup."""
+    for delay in _PROVIDER_BOOT_RETRY_DELAYS:
+        await asyncio.sleep(delay)
+        try:
+            status = await providers.check()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Provider readiness retry failed: %s", exc)
+            continue
+        if status.ready:
+            logger.info("Download provider became ready; running startup cleanup and resume")
+            common._spawn_background(providers.cleanup_orphan_staging())
+            common._spawn_background(downloads._resume_pending(app))
+            return
+        if status.state in {"disabled", "misconfigured"}:
+            return
+    logger.warning("Download provider did not become ready during startup retry window")
 
 
 async def _periodic_orphan_cleanup() -> None:
@@ -164,6 +186,8 @@ async def _post_init(app: Application) -> None:
         # Pick up downloads a restart orphaned. Unavailable providers leave
         # the journal untouched, including its resume-attempt counters.
         common._spawn_background(downloads._resume_pending(app))
+    elif providers.configured() and status.state == "unavailable":
+        common._spawn_background(_wait_for_provider_ready(app))
     if providers.configured():
         common._spawn_background(_periodic_orphan_cleanup())
         common._spawn_background(wishlist.wishlist_poll_loop(app.bot))
