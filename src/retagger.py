@@ -92,6 +92,7 @@ class AlbumPlan:
     canonical_artist_dir: str | None = None     # set when artist dir needs rename
     changes: list[str] = field(default_factory=list)
     error: str | None = None
+    identified_by_comment: bool = False
     # Populated after apply_plan runs in run_apply — caller progress hook
     # reads these to build a running tally without separate state.
     files_written: int = 0
@@ -545,6 +546,7 @@ async def plan_album(folder: str, artist: str, album: str, *,
             tag = _extract_album_id(fp)
             if tag and tag[0] == "deezer":
                 plan.album_id = tag[1]
+                plan.identified_by_comment = True
                 break
 
         search_note: str | None = None
@@ -715,11 +717,7 @@ async def run_dry_run(
         else:
             # Comment-tag deezer.com hits go straight through; everything
             # else (no comment, or stale tidal.com URL) lands on search.
-            had_deezer_id = any(
-                (t := _extract_album_id(fp)) and t[0] == "deezer"
-                for fp in plan.files
-            )
-            if had_deezer_id:
+            if plan.identified_by_comment:
                 summary.by_comment_id += 1
             else:
                 summary.by_search += 1

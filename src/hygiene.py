@@ -34,6 +34,7 @@ from library.tagger import inspect_selected_tags, write_selected_tags
 from library.writing import library_temporary, new_library_file
 import metadata
 from metadata import deezer
+import navidrome_index
 import store
 import undo
 
@@ -111,16 +112,13 @@ def _safe_under_music_dir(path: str, root_dir: str) -> bool:
 
 
 def _read_album_tags(filepath: str) -> tuple[str, str, str | None, bool]:
-    """Return ``(albumartist, album, deezer_album_id, has_embedded_art)``."""
+    """Return ``(albumartist, album, deezer_album_id, has_embedded_art)`` in a single open."""
     ext = os.path.splitext(filepath)[1].lower()
     albumartist = ""
     album = ""
     comment = ""
     has_art = False
     try:
-        if ext in TAGGED_AUDIO_EXTS:
-            info = inspect_selected_tags(filepath)
-            has_art = bool(info.get("artwork"))
         if ext == ".mp3":
             id3 = ID3(filepath)
             tpe2 = id3.get("TPE2")
@@ -130,20 +128,25 @@ def _read_album_tags(filepath: str) -> tuple[str, str, str | None, bool]:
             for frame in id3.getall("COMM"):
                 if frame.text:
                     comment += " " + " ".join(str(x) for x in frame.text)
+            has_art = bool(id3.getall("APIC"))
         elif ext == ".m4a":
             mp4 = MP4(filepath)
             tags = mp4.tags or {}
             albumartist = next(iter(tags.get("aART") or []), "")
             album = next(iter(tags.get("\xa9alb") or []), "")
             comment = " ".join(str(x) for x in (tags.get("\xa9cmt") or []))
+            has_art = bool(tags.get("covr"))
         else:
             audio = MutagenFile(filepath)
             tags = getattr(audio, "tags", None) or {}
             albumartist = next(iter(tags.get("albumartist") or []), "")
             album = next(iter(tags.get("album") or []), "")
             comment = " ".join(str(x) for x in (tags.get("comment") or []))
-            if not has_art and isinstance(audio, FLAC):
+            if isinstance(audio, FLAC):
                 has_art = bool(audio.pictures)
+            elif ext in TAGGED_AUDIO_EXTS:
+                info = inspect_selected_tags(filepath)
+                has_art = bool(info.get("artwork"))
     except Exception:
         pass
     m = _DEEZER_ID_RE.search(comment)
@@ -178,12 +181,60 @@ def _pick_canonical_spelling(counts: Counter[str]) -> str:
     return max(counts.items(), key=_rank)[0]
 
 
+def _record_album_hygiene(
+    *,
+    rel_folder: str,
+    folder: str,
+    albumartist: str,
+    album: str,
+    dz_id: str | None,
+    has_art: bool,
+    file_count: int,
+    artist_variants: dict[str, dict[str, list[str]]],
+    issues: list[HygieneIssue],
+) -> None:
+    if albumartist:
+        norm_key = store.normalize_artist_key(albumartist)
+        if norm_key:
+            artist_variants[norm_key][albumartist].append(folder)
+
+        cleaned_sep = clean_albumartist_separator(albumartist)
+        if cleaned_sep:
+            issues.append(HygieneIssue(
+                key=f"albumartist_sep:{rel_folder}",
+                kind="albumartist_sep",
+                title=f"Broken separator: {rel_folder}",
+                detail=f"albumartist: '{albumartist}' -> '{cleaned_sep}' ({file_count} files)",
+                folders=[folder],
+                target_value=cleaned_sep,
+                artist=albumartist,
+                album=album,
+            ))
+
+    if not has_art:
+        issues.append(HygieneIssue(
+            key=f"missing_art:{rel_folder}",
+            kind="missing_art",
+            title=f"Missing artwork: {rel_folder}",
+            detail=f"No cover file or embedded art ({file_count} files)",
+            folders=[folder],
+            artist=albumartist or rel_folder.split(os.sep)[0],
+            album=album or os.path.basename(folder),
+            deezer_album_id=dz_id,
+        ))
+
+
 def scan_library_hygiene(
     music_dir: str | None = None,
     *,
     include_ignored: bool = False,
 ) -> list[HygieneIssue]:
-    """Run a strictly read-only hygiene audit over ``music_dir``."""
+    """Run a strictly read-only hygiene audit over ``music_dir``.
+
+    Uses read-only ``navidrome.db`` for tag/artwork checks when available and
+    aligned with ``music_dir``, plus a lightweight directory walk for orphan
+    folder detection. Falls back to reading audio tags from disk otherwise.
+    """
     root_dir = music_dir or config.MUSIC_DIR
     if not root_dir or not os.path.isdir(root_dir):
         return []
@@ -197,6 +248,25 @@ def scan_library_hygiene(
     # Track directories and whether their subtree contains any audio files.
     dirs_with_audio: set[str] = set()
     all_dirs: list[str] = []
+
+    indexed_albums = navidrome_index.list_album_summaries(music_dir=root_dir)
+    if indexed_albums is not None:
+        for entry in indexed_albums:
+            rel_folder = entry["rel_folder"]
+            folder = os.path.join(root_dir, rel_folder)
+            if not _safe_under_music_dir(folder, root_dir) or not os.path.isdir(folder):
+                continue
+            _record_album_hygiene(
+                rel_folder=rel_folder,
+                folder=folder,
+                albumartist=entry["albumartist"],
+                album=entry["album"],
+                dz_id=entry["deezer_album_id"],
+                has_art=entry["has_cover_art"],
+                file_count=entry["track_count"],
+                artist_variants=artist_variants,
+                issues=issues,
+            )
 
     for current, dirs, files in os.walk(root_dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -221,39 +291,23 @@ def scan_library_hygiene(
                 break
             anc = parent
 
+        if indexed_albums is not None:
+            continue
+
         rel_folder = os.path.relpath(current, root_dir)
         albumartist, album, dz_id, has_embedded_art = _read_album_tags(audio_files[0])
         has_sidecar_art = any(f.lower() in _ARTWORK_NAMES for f in files)
-
-        if albumartist:
-            norm_key = store.normalize_artist_key(albumartist)
-            if norm_key:
-                artist_variants[norm_key][albumartist].append(current)
-
-            cleaned_sep = clean_albumartist_separator(albumartist)
-            if cleaned_sep:
-                issues.append(HygieneIssue(
-                    key=f"albumartist_sep:{rel_folder}",
-                    kind="albumartist_sep",
-                    title=f"Broken separator: {rel_folder}",
-                    detail=f"albumartist: '{albumartist}' -> '{cleaned_sep}' ({len(audio_files)} files)",
-                    folders=[current],
-                    target_value=cleaned_sep,
-                    artist=albumartist,
-                    album=album,
-                ))
-
-        if not has_sidecar_art and not has_embedded_art:
-            issues.append(HygieneIssue(
-                key=f"missing_art:{rel_folder}",
-                kind="missing_art",
-                title=f"Missing artwork: {rel_folder}",
-                detail=f"No cover file or embedded art ({len(audio_files)} files)",
-                folders=[current],
-                artist=albumartist or rel_folder.split(os.sep)[0],
-                album=album or os.path.basename(current),
-                deezer_album_id=dz_id,
-            ))
+        _record_album_hygiene(
+            rel_folder=rel_folder,
+            folder=current,
+            albumartist=albumartist,
+            album=album,
+            dz_id=dz_id,
+            has_art=has_sidecar_art or has_embedded_art,
+            file_count=len(audio_files),
+            artist_variants=artist_variants,
+            issues=issues,
+        )
 
     # 1. Artist case/name splits
     for norm_key, variants in sorted(artist_variants.items()):

@@ -19,6 +19,7 @@ from flows import common, downloads
 import metadata
 from metadata import deezer, resolver
 import navidrome
+import navidrome_index
 import providers
 import reporting
 
@@ -243,10 +244,65 @@ async def _run_import_queue(io: common.ChatIO, status_msg, filename: str, missin
     await common.safe_edit(status_msg, "\n".join(lines), final=True, parse_mode="HTML")
 
 
+def _match_song_ids_from_index(
+    items: list[catalog_backup.ImportItem],
+    rows: list[dict],
+) -> tuple[list[str], int]:
+    """Match ImportItems against rows loaded from ``navidrome.db``."""
+    by_isrc: dict[str, str] = {}
+    by_artist_title: dict[tuple[str, str], str] = {}
+    by_title: dict[str, str] = {}
+
+    for row in rows:
+        sid = row.get("id") or ""
+        if not sid:
+            continue
+        isrc = (row.get("isrc") or "").upper()
+        if isrc and isrc not in by_isrc:
+            by_isrc[isrc] = sid
+        norm_title = catalog_backup._norm(row.get("title") or "")
+        if not norm_title:
+            continue
+        if norm_title not in by_title:
+            by_title[norm_title] = sid
+        for artist_field in (row.get("artist") or "", row.get("album_artist") or ""):
+            norm_artist = catalog_backup._norm(artist_field)
+            if norm_artist:
+                key = (norm_artist, norm_title)
+                if key not in by_artist_title:
+                    by_artist_title[key] = sid
+
+    song_ids: list[str] = []
+    seen: set[str] = set()
+    unmatched = 0
+    for item in items:
+        sid = ""
+        if item.isrc:
+            sid = by_isrc.get(item.isrc.upper(), "")
+        if not sid:
+            want_title = catalog_backup._norm(item.title)
+            want_artist = catalog_backup._norm(item.artist)
+            if want_title and want_artist:
+                sid = by_artist_title.get((want_artist, want_title), "")
+            if not sid and want_title:
+                sid = by_title.get(want_title, "")
+        if not sid:
+            unmatched += 1
+            continue
+        if sid not in seen:
+            seen.add(sid)
+            song_ids.append(sid)
+    return song_ids, unmatched
+
+
 async def _resolve_song_ids_in_navidrome(
     items: list[catalog_backup.ImportItem],
 ) -> tuple[list[str], int]:
     """Match playlist ImportItems to Navidrome song IDs, preserving order."""
+    indexed = await asyncio.to_thread(navidrome_index.list_media_files)
+    if indexed is not None:
+        return _match_song_ids_from_index(items, indexed)
+
     song_ids: list[str] = []
     seen: set[str] = set()
     unmatched = 0

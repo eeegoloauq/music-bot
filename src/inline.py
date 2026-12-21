@@ -27,6 +27,7 @@ from config import ALLOWED_USERS, MUSIC_DIR, NAVI_PUBLIC_URL
 from library.files import AUDIO_EXTS as _AUDIO_EXTS, _title_from_filename
 import metadata
 import navidrome
+import navidrome_index
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,9 @@ def _find_album_id_in_dir(album_dir: str) -> str:
     """Find the album ID stored in any audio file's comment tag.
     Matches both Deezer (current) and Tidal (legacy) URL patterns.
     """
+    indexed = navidrome_index.find_album_id_for_dir(album_dir, MUSIC_DIR)
+    if indexed is not None:
+        return indexed
     if not os.path.isdir(album_dir):
         return ""
     try:
@@ -153,6 +157,9 @@ def _search_local_albums(query: str, limit: int = 5) -> list[dict]:
 
     Returns list of {artist, album, path, tracks, album_pid}.
     """
+    indexed = navidrome_index.search_local_albums(query, MUSIC_DIR, limit=limit)
+    if indexed is not None:
+        return indexed
     query_lower = query.lower()
     results = []
     try:
@@ -194,6 +201,9 @@ def _search_local_tracks(query: str, limit: int = 10) -> list[dict]:
 
     Returns list of {artist, album, title, path, duration, album_pid}.
     """
+    indexed = navidrome_index.search_local_tracks(query, MUSIC_DIR, limit=limit)
+    if indexed is not None:
+        return indexed
     query_lower = query.lower()
     results = []
     try:

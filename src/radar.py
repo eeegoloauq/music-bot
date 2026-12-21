@@ -15,6 +15,7 @@ from mutagen.mp4 import MP4
 import config
 from library.files import AUDIO_EXTS, _DEEZER_ID_RE
 from metadata import deezer
+import navidrome_index
 import store
 
 logger = logging.getLogger(__name__)
@@ -92,10 +93,30 @@ def _extract_file_meta(filepath: str) -> tuple[str, str, str | None]:
 
 
 def discover_library_artists(music_dir: str | None = None) -> LibraryScan:
-    """Scan ``music_dir`` once (one representative audio file per album folder)."""
+    """Discover library artists and albums via ``navidrome.db`` (fallback: disk scan)."""
     root_dir = music_dir or config.MUSIC_DIR
     scan = LibraryScan()
     if not root_dir or not os.path.isdir(root_dir):
+        return scan
+
+    def _record(artist: str, album: str, dz_id: str | None) -> None:
+        if dz_id:
+            scan.existing_album_ids.add(dz_id)
+        if artist and album:
+            scan.existing_album_keys.add((_norm_name(artist), _norm_name(album)))
+
+        key = store.normalize_artist_key(artist)
+        if not key or key in _SKIP_ARTISTS:
+            return
+        display, ids = scan.artists.get(key, (artist, []))
+        if dz_id and dz_id not in ids:
+            ids.append(dz_id)
+        scan.artists[key] = (display, ids)
+
+    indexed_albums = navidrome_index.list_album_summaries(music_dir=root_dir)
+    if indexed_albums is not None:
+        for entry in indexed_albums:
+            _record(entry["artist"], entry["album"], entry["deezer_album_id"])
         return scan
 
     for current, dirs, files in os.walk(root_dir):
@@ -120,18 +141,7 @@ def discover_library_artists(music_dir: str | None = None) -> LibraryScan:
         if not album and len(parts) >= 2:
             album = parts[-1]
 
-        if dz_id:
-            scan.existing_album_ids.add(dz_id)
-        if artist and album:
-            scan.existing_album_keys.add((_norm_name(artist), _norm_name(album)))
-
-        key = store.normalize_artist_key(artist)
-        if not key or key in _SKIP_ARTISTS:
-            continue
-        display, ids = scan.artists.get(key, (artist, []))
-        if dz_id and dz_id not in ids:
-            ids.append(dz_id)
-        scan.artists[key] = (display, ids)
+        _record(artist, album, dz_id)
 
     return scan
 

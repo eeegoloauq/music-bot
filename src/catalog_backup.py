@@ -18,6 +18,7 @@ import re
 import config
 from library.files import list_audio_files, _title_from_filename
 import navidrome
+import navidrome_index
 import retagger
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,15 @@ def _extract_deezer_id(comment: str) -> str:
 # --- export -----------------------------------------------------------------
 
 def scan_library_catalog(music_dir: str) -> list[dict]:
-    """Scan local music library into structured album/track dicts."""
+    """Scan local music library into structured album/track dicts.
+
+    Uses read-only ``navidrome.db`` when available and aligned with
+    ``music_dir``; falls back to Mutagen disk scan otherwise.
+    """
+    indexed = navidrome_index.list_catalog_albums(music_dir=music_dir)
+    if indexed is not None:
+        return indexed
+
     albums = []
     for folder, artist_dir, album_dir in retagger.scan_albums(music_dir):
         files = list_audio_files(folder)
@@ -87,34 +96,38 @@ async def _fetch_navidrome_extras() -> tuple[list[dict], dict]:
     if not config.NAVI_LOGIN or not config.NAVI_PASS:
         return playlists_out, starred_out
 
-    try:
-        playlists = await navidrome.get_playlists()
-        for pl in playlists:
-            pid = pl.get("id")
-            if not pid:
-                continue
-            try:
-                full = await navidrome.get_playlist(str(pid))
-            except Exception:
-                continue
-            entries = full.get("entry") or []
-            if isinstance(entries, dict):
-                entries = [entries]
-            tracks = [
-                {
-                    "artist": e.get("artist", ""),
-                    "album": e.get("album", ""),
-                    "title": e.get("title", ""),
-                }
-                for e in entries if isinstance(e, dict)
-            ]
-            playlists_out.append({
-                "name": full.get("name") or pl.get("name", "Untitled"),
-                "comment": full.get("comment") or "",
-                "tracks": tracks,
-            })
-    except Exception as exc:
-        logger.debug("Backup: skipped Navidrome playlists (%s)", exc)
+    indexed_playlists = await asyncio.to_thread(navidrome_index.list_playlists)
+    if indexed_playlists is not None:
+        playlists_out = indexed_playlists
+    else:
+        try:
+            playlists = await navidrome.get_playlists()
+            for pl in playlists:
+                pid = pl.get("id")
+                if not pid:
+                    continue
+                try:
+                    full = await navidrome.get_playlist(str(pid))
+                except Exception:
+                    continue
+                entries = full.get("entry") or []
+                if isinstance(entries, dict):
+                    entries = [entries]
+                tracks = [
+                    {
+                        "artist": e.get("artist", ""),
+                        "album": e.get("album", ""),
+                        "title": e.get("title", ""),
+                    }
+                    for e in entries if isinstance(e, dict)
+                ]
+                playlists_out.append({
+                    "name": full.get("name") or pl.get("name", "Untitled"),
+                    "comment": full.get("comment") or "",
+                    "tracks": tracks,
+                })
+        except Exception as exc:
+            logger.debug("Backup: skipped Navidrome playlists (%s)", exc)
 
     try:
         starred = await navidrome.get_starred()

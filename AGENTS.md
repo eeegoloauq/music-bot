@@ -25,6 +25,12 @@ Guides: `docs/setup.md`, `docs/usage.md`, `docs/local-upload-plan.md`, `docs/pro
   provider readiness so rejected downloads never queue.
 - Source contract is `download_album` / `download_single_track`; metadata and library flows stay
   source-agnostic (music-service links supply metadata, not streaming extraction).
+- **Read-only `navidrome.db` first:** before adding or changing any library-wide scan, search,
+  diff, or metadata lookup, check whether `/navidrome-data/navidrome.db` (via `navidrome_index.py`
+  / `analytics._connect_readonly()`) already has the data and use it first, filtering
+  `COALESCE(missing, 0) = 0`. Fall back to disk/Mutagen only when `navidrome.db` is unconfigured,
+  does not match the requested `music_dir`, or lacks the required tag (e.g. `artists` or write/retag
+  verification in `retagger.py`).
 - **Filesystem permissions (mandatory):** read [docs/volume-permissions.md](docs/volume-permissions.md)
   before changing library, upload, or maintenance writes. Use ordinary file creation, startup umask,
   and content-only copies; never runtime `chmod`/`chown`, mode-copying, or umask changes inside
