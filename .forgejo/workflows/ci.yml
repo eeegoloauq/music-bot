@@ -1,7 +1,7 @@
 # Runs in Forgejo, where the pull requests are — .github/workflows/tests.yml is
 # the same suite on GitHub, and Forgejo ignores that directory in a repository
-# that has .forgejo/workflows/. uv is installed from upstream rather than
-# through astral-sh/setup-uv, which this instance does not mirror.
+# that has .forgejo/workflows/. Uses the same Python 3.12 container and flac
+# package as deploy.yml so permissions and FLAC tests match production builds.
 name: ci
 
 on:
@@ -15,15 +15,25 @@ concurrency:
 jobs:
   test:
     runs-on: docker
+    container:
+      image: ghcr.io/astral-sh/uv:python3.12-bookworm
     steps:
-      - uses: actions/checkout@v7
-      # Pinned: the unversioned installer would run whatever astral.sh serves
-      # that morning, which is a script this CI executes as itself.
-      - name: Install uv
+      # The uv image has no node, so the JS-based actions/checkout can't run —
+      # check out the PR ref through git using the job token.
+      - name: Checkout
         run: |
-          curl -LsSf https://astral.sh/uv/0.12.6/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          git init -q .
+          git config --global --add safe.directory "$PWD"
+          origin=$(echo "${{ github.server_url }}/${{ github.repository }}.git" \
+            | sed "s|://|://x-access-token:${{ github.token }}@|")
+          git remote add origin "$origin"
+          git fetch -q --depth 1 origin "+${{ github.ref }}:refs/ci"
+          git checkout -q refs/ci
+
+      - name: Install FLAC tools
+        run: apt-get update && apt-get install -y --no-install-recommends flac
+
       - name: Run pytest
         run: |
-          uv sync --frozen --extra soulseek
+          uv sync --frozen --extra soulseek --no-progress
           uv run --no-sync pytest -q

@@ -4,6 +4,13 @@ services:
     container_name: music-bot
     user: "${MUSICBOT_UID:-1000}:${MUSICBOT_GID:-1000}"
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file: .env
     environment:
       # Library path inside this container; MUSIC_LIBRARY_DIR is the host path.
