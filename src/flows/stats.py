@@ -361,7 +361,14 @@ async def scheduled_rewind_loop(bot) -> None:
     await asyncio.sleep(60)
     while True:
         try:
-            await maybe_send_yearly_rewind(bot)
-        except Exception:
+            async with common.track_background_job("rewind"):
+                await maybe_send_yearly_rewind(bot)
+        except Exception as exc:
             logger.exception("Scheduled yearly Rewind check failed")
+            if config.ALLOWED_USERS:
+                with contextlib.suppress(TelegramError):
+                    await bot.send_message(
+                        chat_id=config.ALLOWED_USERS[0],
+                        text=f"Scheduled Rewind check failed: {common._short(exc)}",
+                    )
         await asyncio.sleep(6 * 3600)

@@ -160,6 +160,7 @@ async def _status_summary_html() -> str:
 
     return "\n".join([
         f"<b>Downloads:</b> {runs_line}",
+        f"<b>Tasks:</b> {common.format_background_jobs_summary()}",
         f"<b>Soulseek:</b> {prov_line}",
         f"<b>Navidrome:</b> {navi_line}",
     ])

@@ -358,8 +358,14 @@ async def scheduled_hygiene_loop(bot) -> None:
         if not config.ALLOWED_USERS or config.HYGIENE_INTERVAL_DAYS <= 0:
             continue
         try:
-            await run_weekly_audit_notification(bot, config.ALLOWED_USERS[0])
+            async with common.track_background_job("hygiene"):
+                await run_weekly_audit_notification(bot, config.ALLOWED_USERS[0])
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             logger.exception("Scheduled library hygiene audit failed")
+            with contextlib.suppress(TelegramError):
+                await bot.send_message(
+                    chat_id=config.ALLOWED_USERS[0],
+                    text=f"Scheduled hygiene audit failed: {common._short(exc)}",
+                )

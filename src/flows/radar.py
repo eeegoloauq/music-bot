@@ -329,8 +329,14 @@ async def scheduled_radar_loop(bot) -> None:
         if not config.ALLOWED_USERS or not config.RADAR_ENABLED:
             continue
         try:
-            await deliver_weekly_digest(bot, config.ALLOWED_USERS[0])
+            async with common.track_background_job("radar"):
+                await deliver_weekly_digest(bot, config.ALLOWED_USERS[0])
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             logger.exception("Scheduled Release Friday radar check failed")
+            with contextlib.suppress(TelegramError):
+                await bot.send_message(
+                    chat_id=config.ALLOWED_USERS[0],
+                    text=f"Scheduled release check failed: {common._short(exc)}",
+                )

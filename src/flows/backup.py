@@ -62,7 +62,8 @@ async def send_backup(bot, chat_id: int) -> dict:
 async def _run_export(bot, chat_id: int, message) -> None:
     status_msg = await common.safe_send(message, "Building catalog backup…")
     try:
-        await send_backup(bot, chat_id)
+        async with common.track_background_job("backup"):
+            await send_backup(bot, chat_id)
     except Exception as exc:
         logger.exception("Catalog backup export failed")
         await common.safe_edit(status_msg, f"Backup failed: {common._short(exc)}", final=True)
@@ -77,6 +78,36 @@ async def cmd_backup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _run_export(context.bot, update.effective_chat.id, msg)
 
 
+async def _run_scheduled_backup_once(bot, chat_id: int) -> None:
+    status_msg = None
+    with contextlib.suppress(TelegramError):
+        status_msg = await bot.send_message(
+            chat_id=chat_id,
+            text="Building scheduled catalog backup…",
+            disable_notification=True,
+        )
+    try:
+        async with common.track_background_job("backup"):
+            await send_backup(bot, chat_id)
+    except asyncio.CancelledError:
+        if status_msg is not None:
+            with contextlib.suppress(TelegramError):
+                await status_msg.delete()
+        raise
+    except Exception as exc:
+        logger.exception("Scheduled catalog backup failed")
+        err_text = f"Scheduled backup failed: {common._short(exc)}"
+        if status_msg is not None:
+            await common.safe_edit(status_msg, err_text, final=True)
+        else:
+            with contextlib.suppress(TelegramError):
+                await bot.send_message(chat_id=chat_id, text=err_text)
+        return
+    if status_msg is not None:
+        with contextlib.suppress(TelegramError):
+            await status_msg.delete()
+
+
 async def scheduled_backup_loop(bot) -> None:
     """Periodically send catalog backups to the owner when BACKUP_INTERVAL_DAYS > 0."""
     interval_secs = max(int(config.BACKUP_INTERVAL_DAYS), 1) * 86400
@@ -84,12 +115,7 @@ async def scheduled_backup_loop(bot) -> None:
         await asyncio.sleep(interval_secs)
         if not config.ALLOWED_USERS:
             continue
-        try:
-            await send_backup(bot, config.ALLOWED_USERS[0])
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Scheduled catalog backup failed")
+        await _run_scheduled_backup_once(bot, config.ALLOWED_USERS[0])
 
 
 @common.authorized
