@@ -16,8 +16,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - name: Run tests
@@ -27,7 +27,7 @@ jobs:
 
   image:
     needs: test
-    uses: eeegoloauq/.github/.github/workflows/ghcr-publish.yml@main
+    uses: eeegoloauq/.github/.github/workflows/ghcr-publish.yml@5f3b2b0a692f0af36c85af7210407a866b68e0ee # main
     permissions:
       contents: read
       packages: write
@@ -38,11 +38,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: notes
-        uses: eeegoloauq/.github/actions/tag-release-notes@main
+        uses: eeegoloauq/.github/actions/tag-release-notes@5f3b2b0a692f0af36c85af7210407a866b68e0ee # main
       - name: GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: true
